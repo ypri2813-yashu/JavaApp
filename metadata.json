@@ -1,0 +1,6 @@
+{
+  "name": "JAVA LAB",
+  "description": "Interactive Java & Spring Boot backend learning IDE with real compilation, sandboxed execution, integrated terminal, and live frontend-to-backend integration.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

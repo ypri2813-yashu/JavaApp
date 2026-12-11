@@ -1,0 +1,120 @@
+@import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
+
+:root {
+  --bg-main: #F5F8FC;
+  --bg-panel: #FFFFFF;
+  --bg-secondary: #F0F5FB;
+  --bg-hover: #EBF2FC;
+  --text-primary: #172B4D;
+  --text-secondary: #64748B;
+  --border-color: #E2E8F0;
+  --accent: #2563EB;
+  --accent-hover: #1D4ED8;
+  --accent-soft: #EFF6FF;
+  --accent-text: #1E40AF;
+  --success: #16A34A;
+  --success-soft: #F0FDF4;
+  --warning: #D97706;
+  --warning-soft: #FFFBEB;
+  --error: #DC2626;
+  --error-soft: #FEF2F2;
+  color-scheme: light;
+}
+
+.dark {
+  --bg-main: #0B1120;
+  --bg-panel: #111827;
+  --bg-secondary: #172033;
+  --bg-hover: #1E293B;
+  --text-primary: #E5EDF8;
+  --text-secondary: #94A3B8;
+  --border-color: #273449;
+  --accent: #38BDF8;
+  --accent-hover: #0EA5E9;
+  --accent-soft: rgba(56, 189, 248, 0.12);
+  --accent-text: #7DD3FC;
+  --success: #4ADE80;
+  --success-soft: rgba(74, 222, 128, 0.12);
+  --warning: #FBBF24;
+  --warning-soft: rgba(251, 191, 36, 0.12);
+  --error: #F87171;
+  --error-soft: rgba(248, 113, 113, 0.12);
+  color-scheme: dark;
+}
+
+/* Permanently isolated terminal styling tokens — NEVER affected by global theme */
+.javalab-terminal-isolated {
+  --term-bg: #080D16;
+  --term-header-bg: #0B121F;
+  --term-text: #D1FAE5;
+  --term-command: #7DD3FC;
+  --term-success: #4ADE80;
+  --term-error: #F87171;
+  --term-muted: #64748B;
+  --term-border: #273449;
+  background-color: #080D16 !important;
+  color: #D1FAE5 !important;
+  border-color: #273449 !important;
+  color-scheme: dark;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+  margin: 0;
+  padding: 0;
+  background-color: var(--bg-main);
+  color: var(--text-primary);
+  font-family: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, sans-serif;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+.font-mono,
+code,
+pre {
+  font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Subtle IDE scrollbars */
+::-webkit-scrollbar {
+  width: 7px;
+  height: 7px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: rgba(100, 116, 139, 0.3);
+  border-radius: 9999px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(100, 116, 139, 0.5);
+}
+
+.javalab-terminal-isolated ::-webkit-scrollbar-thumb {
+  background: rgba(125, 211, 252, 0.22);
+}
+
+.javalab-terminal-isolated ::-webkit-scrollbar-thumb:hover {
+  background: rgba(125, 211, 252, 0.38);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
