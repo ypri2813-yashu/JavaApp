@@ -9,25 +9,39 @@ export const CURRICULUM_PART_2: LessonItem[] = [
     levelTitle: 'Backend Foundations',
     order: 1,
     title: 'Client-Server, HTTP & REST APIs',
-    subtitle: 'How frontends talk to Java backends',
+    subtitle: 'How websites talk to your Java backend',
     xp: 120,
     estimatedMinutes: 12,
     mode: 'spring-boot',
     previewAppId: 'http-inspector',
-    conceptTitle: 'HTTP Methods, JSON & Status Codes',
+    conceptTitle: 'How Requests, JSON & Status Codes Work',
     conceptExplanation:
-      'A frontend (browser) sends HTTP requests over the network to a backend server. REST uses standard verbs: GET (read), POST (create), PUT (update), DELETE (remove). Responses include a numeric status code (200 OK, 201 Created, 404 Not Found) and a JSON body.',
+      'Your browser (the client) sends an HTTP request to your Java server (the backend). The server runs your method and replies with a status number (like 200 for OK) and JSON data.',
     whyItMatters:
-      'Before writing complex Spring services, you need to see how an endpoint URL, HTTP verb, and JSON payload line up between React and Java.',
+      'Every button click in a modern app—logging in, loading students, saving a task—sends an HTTP request to a backend URL.',
     analogy:
-      'The frontend is a restaurant diner reading the menu; HTTP is the waiter carrying the order slip to the kitchen (the backend), which cooks the data and returns a plate (JSON) with a status note.',
+      'The frontend is a customer at a cafe, HTTP is the waiter carrying the order to the kitchen (your Java backend), and JSON is the meal brought back to the table.',
+    codeWalkthrough: [
+      {
+        snippet: '@RestController',
+        useLabel: 'Web entry point',
+        whatItDoes: 'Tells Spring Boot this class listens for web requests and sends back JSON.',
+        whyNeeded: 'Without `@RestController`, Spring ignores this class and returns 404 Not Found.',
+      },
+      {
+        snippet: '@GetMapping("/api/status")',
+        useLabel: 'Connect a URL',
+        whatItDoes: 'Links the URL `/api/status` to your `getStatus()` method.',
+        whyNeeded: 'Tells Spring exactly which Java method should answer when a user opens `/api/status`.',
+      },
+    ],
     taskDescription:
-      'Complete `StatusController.java` with a `@GetMapping("/api/status")` endpoint returning a `Map<String, Object>` containing `"status": "UP"` and `"protocol": "HTTP/1.1"`. Run the server and inspect it in the Live HTTP Panel!',
+      'In `StatusController.java`, add `@RestController` above the class and `@GetMapping("/api/status")` above `getStatus()`, returning `Map.of("status", "UP", "protocol", "HTTP/1.1")`. Click Run Backend and test it!',
     expectedOutput: '{\n  "status": "UP",\n  "protocol": "HTTP/1.1"\n}',
     hints: [
-      'Add `@RestController` right above `public class StatusController`.',
-      'Annotate the method with `@GetMapping("/api/status")`.',
-      'Return `Map.of("status", "UP", "protocol", "HTTP/1.1")`.',
+      'Put `@RestController` right above `public class StatusController`.',
+      'Put `@GetMapping("/api/status")` right above `getStatus()`.',
+      'Return `Map.of("status", "UP", "protocol", "HTTP/1.1");`.',
     ],
     suggestedCommand: 'mvn spring-boot:run',
     files: [
@@ -40,10 +54,10 @@ export const CURRICULUM_PART_2: LessonItem[] = [
 import org.springframework.web.bind.annotation.*;
 import java.util.*;
 
-// TODO: Add @RestController annotation
+// TODO: Add @RestController here
 public class StatusController {
 
-    // TODO: Map GET /api/status to return {"status": "UP", "protocol": "HTTP/1.1"}
+    // TODO: Add @GetMapping("/api/status") and return {"status": "UP", "protocol": "HTTP/1.1"}
     public Map<String, Object> getStatus() {
         return new HashMap<>();
     }
@@ -64,10 +78,10 @@ public class StatusController {
       },
     ],
     quiz: {
-      question: 'Which HTTP status code indicates a new resource was successfully created via POST?',
+      question: 'Which HTTP number means "New item created successfully"?',
       options: ['200 OK', '201 Created', '400 Bad Request', '404 Not Found'],
       correctIndex: 1,
-      explanation: '201 Created specifically signals that a POST request succeeded in creating a new record.',
+      explanation: '201 Created means a POST request created a brand new item.',
     },
   },
   {
@@ -77,25 +91,38 @@ public class StatusController {
     levelTitle: 'Backend Foundations',
     order: 2,
     title: 'HTTP Verbs & API Testing',
-    subtitle: 'GET, POST, PUT, DELETE in action',
+    subtitle: 'GET to read, POST to send data',
     xp: 130,
     estimatedMinutes: 14,
     mode: 'spring-boot',
     previewAppId: 'http-inspector',
-    conceptTitle: 'Mapping CRUD Operations to HTTP Verbs',
+    conceptTitle: 'Using GET, POST, PUT & DELETE',
     conceptExplanation:
-      'REST APIs map each action to a clear verb: GET `/api/items` reads, POST `/api/items` creates, PUT `/api/items/{id}` updates, and DELETE `/api/items/{id}` deletes.',
+      'REST APIs use clear action words: GET reads data, POST creates new data, PUT updates existing data, and DELETE removes data.',
     whyItMatters:
-      'Following REST conventions makes your backend immediately understandable to any frontend developer or mobile app.',
+      'Using the right verb lets one clean URL like `/api/students` handle both reading (GET) and adding (POST).',
     analogy:
-      'Think of a library card catalog: GET reads a book card, POST files a new card, PUT updates a card, and DELETE removes an old card.',
+      'Think of a notebook: GET reads a page, POST writes a new page, PUT edits a line, and DELETE tears out a page.',
+    codeWalkthrough: [
+      {
+        snippet: '@PostMapping("/api/echo")',
+        useLabel: 'Accept incoming data',
+        whatItDoes: 'Handles HTTP POST requests sent to `/api/echo`.',
+        whyNeeded: 'GET requests do not carry large JSON forms—POST is built for sending new data.',
+      },
+      {
+        snippet: '@RequestBody Map<String, Object> payload',
+        useLabel: 'Read JSON from request',
+        whatItDoes: 'Unpacks the JSON sent by the browser into a Java `Map` you can read.',
+        whyNeeded: 'Without `@RequestBody`, your `payload` parameter stays empty!',
+      },
+    ],
     taskDescription:
-      'Implement `GET /api/ping` returning `Map.of("ok", true)` and `POST /api/echo` taking `@RequestBody Map<String, Object> payload` and returning it back.',
-    expectedOutput: 'GET /api/ping -> {"ok": true}\nPOST /api/echo -> echoes JSON body',
+      'Add `@GetMapping("/api/ping")` returning `Map.of("ok", true)` and `@PostMapping("/api/echo")` accepting `@RequestBody Map<String, Object> payload` and returning `payload`.',
+    expectedOutput: 'GET /api/ping -> {"ok": true}\nPOST /api/echo -> returns sent JSON',
     hints: [
-      'Use `@GetMapping("/api/ping")` for the GET endpoint.',
-      'Use `@PostMapping("/api/echo")` and `@RequestBody Map<String, Object> payload` for POST.',
-      'Return `payload` directly from the echo method.',
+      'Write `@GetMapping("/api/ping") public Map<String, Object> ping() { return Map.of("ok", true); }`.',
+      'Write `@PostMapping("/api/echo") public Map<String, Object> echo(@RequestBody Map<String, Object> payload) { return payload; }`.',
     ],
     suggestedCommand: 'mvn spring-boot:run',
     files: [
@@ -144,10 +171,10 @@ public class EchoController {
       },
     ],
     quiz: {
-      question: 'Which HTTP method is designed to remove a resource at /api/students/5?',
+      question: 'Which HTTP verb removes an item at /api/students/5?',
       options: ['GET', 'POST', 'DELETE', 'HEAD'],
       correctIndex: 2,
-      explanation: 'DELETE requests target a specific resource URI to remove it.',
+      explanation: 'DELETE is the standard HTTP verb for removing a record.',
     },
   },
 
@@ -159,24 +186,44 @@ public class EchoController {
     levelTitle: 'Spring Boot',
     order: 1,
     title: 'Your First REST API (@RestController)',
-    subtitle: 'Build /api/hello from scratch',
+    subtitle: 'Build /api/hello and run Spring Boot',
     xp: 140,
     estimatedMinutes: 12,
     mode: 'spring-boot',
     previewAppId: 'http-inspector',
-    conceptTitle: '@SpringBootApplication, @RestController & @GetMapping',
+    conceptTitle: 'Starting Spring Boot & Returning JSON',
     conceptExplanation:
-      '`@SpringBootApplication` bootstraps the Spring container and embedded Tomcat web server. `@RestController` tells Spring this class handles HTTP requests and converts returned Java objects straight into JSON. `@GetMapping("/api/hello")` routes GET requests to your method.',
+      '`@SpringBootApplication` starts your whole backend server on port 8080. Inside your controller, `@RestController` tells Spring to turn whatever Java object you return straight into JSON.',
     whyItMatters:
-      'Without `@RestController`, Spring treats a return value as an HTML template filename instead of JSON!',
+      'Every Spring Boot microservice begins with an Application main class and `@RestController` classes.',
     analogy:
-      '`@RestController` is a receptionist desk sign: it tells Spring Boot "send incoming web visitors to these methods and hand them JSON responses."',
+      '`@SpringBootApplication` turns on the building power; `@RestController` opens the front window so visitors can talk to your app.',
+    codeWalkthrough: [
+      {
+        snippet: '@SpringBootApplication',
+        useLabel: 'App starter switch',
+        whatItDoes: 'Automatically finds all your controllers, services, and starts the web server.',
+        whyNeeded: 'Without this, Spring Boot will not scan your files or open port 8080.',
+      },
+      {
+        snippet: '@RestController',
+        useLabel: 'JSON API class',
+        whatItDoes: 'Marks the class as an API handler that outputs JSON automatically.',
+        whyNeeded: 'A plain `@Controller` expects an HTML page name—`@RestController` returns JSON data.',
+      },
+      {
+        snippet: '@GetMapping("/api/hello")',
+        useLabel: 'Route GET requests',
+        whatItDoes: 'Runs `sayHello()` whenever anyone visits `GET /api/hello`.',
+        whyNeeded: 'Connects the web address to your Java code.',
+      },
+    ],
     taskDescription:
-      'Open `HelloController.java`, add `@RestController`, and implement `@GetMapping("/api/hello")` returning `Map.of("message", "Hello, Backend Developer!")`. Start the backend with `mvn spring-boot:run` and test `/api/hello`!',
+      'In `HelloController.java`, add `@RestController` and `@GetMapping("/api/hello")`, and return `Map.of("message", "Hello, Backend Developer!")`. Click Run Backend and test `/api/hello`.',
     expectedOutput: '{\n  "message": "Hello, Backend Developer!"\n}',
     hints: [
       'Put `@RestController` above `public class HelloController`.',
-      'Put `@GetMapping("/api/hello")` above `public Map<String, String> sayHello()`.',
+      'Put `@GetMapping("/api/hello")` above `sayHello()`.',
       'Return `Map.of("message", "Hello, Backend Developer!");`.',
     ],
     suggestedCommand: 'mvn spring-boot:run',
@@ -208,7 +255,7 @@ public class Application {
 import org.springframework.web.bind.annotation.*;
 import java.util.*;
 
-// TODO: Annotate with @RestController
+// TODO: Add @RestController
 public class HelloController {
 
     // TODO: Add @GetMapping("/api/hello") returning {"message": "Hello, Backend Developer!"}
@@ -250,15 +297,15 @@ public class HelloController {
       },
     ],
     quiz: {
-      question: 'Why do we use @RestController instead of @Controller for JSON APIs?',
+      question: 'Why do we use @RestController instead of @Controller for APIs?',
       options: [
-        '@RestController automatically serializes return values into JSON (@ResponseBody)',
-        '@RestController connects to MySQL',
-        '@Controller cannot handle GET requests',
-        '@RestController only works on port 3000',
+        '@RestController turns returned Java objects into JSON automatically',
+        '@RestController connects to MySQL automatically',
+        '@Controller cannot accept GET requests',
+        '@RestController only works in Light mode',
       ],
       correctIndex: 0,
-      explanation: '@RestController combines @Controller and @ResponseBody so returned objects serialize straight to JSON.',
+      explanation: '@RestController automatically converts Java return values into JSON responses.',
     },
   },
   {
@@ -268,25 +315,57 @@ public class HelloController {
     levelTitle: 'Spring Boot',
     order: 2,
     title: '@PostMapping & @RequestBody',
-    subtitle: 'Receive JSON forms from the frontend',
+    subtitle: 'Save form submissions from the live UI',
     xp: 160,
     estimatedMinutes: 15,
     mode: 'spring-boot',
     previewAppId: 'students',
-    conceptTitle: 'Deserializing Frontend Forms with @RequestBody',
+    conceptTitle: 'Receiving Form Data with @PostMapping & @RequestBody',
     conceptExplanation:
-      '`@PostMapping` handles HTTP POST requests. `@RequestBody` instructs Spring to read the JSON body sent by the React form and automatically populate your Java `Student` object.',
+      'When you click "Register Student" in the form on the right, the browser sends JSON to your backend. `@PostMapping` catches that POST request, and `@RequestBody` fills your `Student` object with the form fields.',
     whyItMatters:
-      'Without `@RequestBody`, Spring leaves the `Student` parameter empty (`null` fields) because it looks in URL query parameters instead of the JSON payload.',
+      'Without `@RequestBody`, Spring leaves `student.getName()` as `null` because it does not read the JSON body.',
     analogy:
-      '`@RequestBody` is a translator at customs: it unpacks the JSON parcel from the browser and hands your Java method a ready-to-use `Student` object.',
+      '`@RequestBody` is like a mail clerk opening an envelope (JSON) and placing the contents neatly onto your desk (a Java `Student` object).',
+    whySeparateClass: {
+      title: 'Why create Student.java instead of sending raw JSON directly like FastAPI?',
+      fastApiComparison:
+        'In FastAPI you can accept a raw `dict` or return `{...}` directly. In Spring Boot, creating a separate `Student.java` class gives your API a strict contract:',
+      reasons: [
+        {
+          label: 'Automatic JSON <-> Java translation',
+          detail: 'Spring reads the JSON `{"name": "Maya", "email": "maya@edu.io"}` and fills `Student` fields automatically—no manual `body["name"]` unpacking.',
+        },
+        {
+          label: 'Type safety before running',
+          detail: 'If someone sends text where a number (`Long id` or `double gpa`) belongs, Spring rejects it cleanly instead of crashing later.',
+        },
+        {
+          label: 'Autocomplete & fewer bugs',
+          detail: 'Typing `student.` shows `getName()`, `getEmail()`, `getMajor()` in your IDE so typos are caught right away.',
+        },
+      ],
+    },
+    codeWalkthrough: [
+      {
+        snippet: '@RequestMapping("/api/students")',
+        useLabel: 'Base URL folder',
+        whatItDoes: 'Sets `/api/students` as the starting path for every method inside this class.',
+        whyNeeded: 'Saves you from typing `"/api/students"` over and over on every method.',
+      },
+      {
+        snippet: '@PostMapping\npublic Student addStudent(@RequestBody Student student)',
+        useLabel: 'Create new record',
+        whatItDoes: 'Reads the JSON form into `student` so you can save it and send it back.',
+        whyNeeded: 'Both `@PostMapping` (right HTTP verb) and `@RequestBody` (read JSON) are required for forms to work.',
+      },
+    ],
     taskDescription:
-      'In `StudentController.java`, implement `GET /api/students` (returning the list) and `POST /api/students` using `@RequestBody Student student` to assign an auto-incremented `id`, add it to `students`, and return the created student. Then test it directly in the Live Student Frontend on the right!',
-    expectedOutput: 'Submitting the registration form adds the student to the live list.',
+      'In `StudentController.java`, add `@PostMapping` above `addStudent` and `@RequestBody` before `Student student`. Give the student an ID (`student.setId(nextId++);`), add it to `students`, and return it. Then test the live form on the right!',
+    expectedOutput: 'Submitting the form on the right adds the new student to the list.',
     hints: [
-      'Annotate `getAll()` with `@GetMapping` (since class already has `@RequestMapping("/api/students")`).',
-      'Annotate `addStudent(@RequestBody Student student)` with `@PostMapping`.',
-      'Inside `addStudent`: `student.setId(nextId++); students.add(student); return student;`',
+      'Change the method header to `@PostMapping public Student addStudent(@RequestBody Student student)`.',
+      'Inside the method: `student.setId(nextId++); students.add(student); return student;`',
     ],
     suggestedCommand: 'mvn spring-boot:run',
     files: [
@@ -344,7 +423,7 @@ public class StudentController {
 
     // TODO: Add @PostMapping and @RequestBody Student student
     public Student addStudent(Student student) {
-        // TODO: Assign id, add to students list, and return student
+        // TODO: Give student an id, add to students, and return student
         return student;
     }
 }
@@ -374,15 +453,15 @@ public class StudentController {
       },
     ],
     quiz: {
-      question: 'What happens if you forget @RequestBody on a POST endpoint parameter?',
+      question: 'What happens if you forget @RequestBody on a POST method?',
       options: [
-        'Spring fails to compile',
-        'Fields in the Java object stay null because Spring does not parse the JSON body',
-        'Spring converts it to a GET request',
-        'The database deletes the table',
+        'The app fails to build',
+        'Fields like name and email stay empty (null) because Spring does not read the JSON body',
+        'Spring turns it into a GET request',
+        'The browser crashes',
       ],
       correctIndex: 1,
-      explanation: 'Without @RequestBody, Spring tries to bind form/query parameters instead of reading the JSON request body.',
+      explanation: '@RequestBody is what tells Spring to read the JSON text sent by the frontend.',
     },
   },
   {
@@ -392,24 +471,44 @@ public class StudentController {
     levelTitle: 'Spring Boot',
     order: 3,
     title: '@PathVariable, @PutMapping, @DeleteMapping & @RequestParam',
-    subtitle: 'Full REST CRUD + search filtering',
+    subtitle: 'Search, edit, and delete records live',
     xp: 180,
     estimatedMinutes: 16,
     mode: 'spring-boot',
     previewAppId: 'students',
-    conceptTitle: 'Dynamic URL Parameters & Search Queries',
+    conceptTitle: 'Reading IDs & Search Words from URLs',
     conceptExplanation:
-      '`@PathVariable` extracts values embedded in the URL path like `/api/students/{id}`. `@RequestParam` reads optional query strings like `/api/students?q=maya`. `@PutMapping` updates an existing record and `@DeleteMapping` removes it.',
+      '`@PathVariable` grabs an ID right out of the URL path, like `5` in `/api/students/5`. `@RequestParam` reads optional search words after `?`, like `elena` in `/api/students?q=elena`.',
     whyItMatters:
-      'With GET (with search), POST, PUT, and DELETE wired up, your Student Management frontend becomes 100% functional end-to-end.',
+      'These two annotations let users search lists, edit a specific student, and delete an exact record.',
     analogy:
-      '`@PathVariable` is like a street house number (`/houses/42`), whereas `@RequestParam` is like adding filter instructions (`?color=blue`).',
+      '`@PathVariable` is a house number on a street (`/houses/5`). `@RequestParam` is a filter tag (`?color=blue`).',
+    codeWalkthrough: [
+      {
+        snippet: '@RequestParam(required = false) String q',
+        useLabel: 'Optional search text',
+        whatItDoes: 'Reads `?q=elena` when provided, or stays `null` if the user did not search.',
+        whyNeeded: 'Setting `required = false` stops Spring from throwing an error when loading the full list without `?q=`.',
+      },
+      {
+        snippet: '@PutMapping("/{id}")\npublic Student updateStudent(@PathVariable Long id, @RequestBody Student updated)',
+        useLabel: 'Update one record',
+        whatItDoes: 'Takes `{id}` from the URL and the new fields from `@RequestBody` to update that student.',
+        whyNeeded: 'Tells your backend WHICH student to edit (`id`) and WHAT to change (`updated`).',
+      },
+      {
+        snippet: '@DeleteMapping("/{id}")',
+        useLabel: 'Delete one record',
+        whatItDoes: 'Matches DELETE requests for a specific student ID.',
+        whyNeeded: 'Keeps deleting separate from reading or editing.',
+      },
+    ],
     taskDescription:
-      'Complete `getStudents(@RequestParam(required = false) String q)`, `updateStudent(@PathVariable Long id, @RequestBody Student updated)`, and `deleteStudent(@PathVariable Long id)` in `StudentController.java`.',
-    expectedOutput: 'Search, Update, and Delete work live in the Student Management UI.',
+      'Finish search filtering in `getStudents`, add `@PutMapping("/{id}")` with `@PathVariable Long id` & `@RequestBody Student updated`, and add `@DeleteMapping("/{id}")` with `@PathVariable Long id`.',
+    expectedOutput: 'Search, Edit, and Delete buttons work in the Student Directory UI.',
     hints: [
-      'In `getStudents`: if `q != null && !q.isBlank()`, filter `students` where `s.getName().toLowerCase().contains(q.toLowerCase())`.',
-      'In `updateStudent`: loop through `students`, find `s.getId().equals(id)`, update name/email/major, and return `s`.',
+      'In `getStudents`: `return students.stream().filter(s -> s.getName().toLowerCase().contains(query)).collect(Collectors.toList());`',
+      'In `updateStudent`: loop over `students`, when `s.getId().equals(id)`, update name, email, major and return `s`.',
       'In `deleteStudent`: `students.removeIf(s -> s.getId().equals(id));` and return `Map.of("deleted", true)`.',
     ],
     suggestedCommand: 'mvn spring-boot:run',
@@ -531,10 +630,10 @@ public class StudentController {
       },
     ],
     quiz: {
-      question: 'Which annotation extracts `{id}` from `@GetMapping("/students/{id}")`?',
+      question: 'Which annotation reads `{id}` from `@GetMapping("/students/{id}")`?',
       options: ['@RequestParam', '@RequestBody', '@PathVariable', '@Autowired'],
       correctIndex: 2,
-      explanation: '@PathVariable binds the URI template placeholder `{id}` to the method parameter.',
+      explanation: '@PathVariable pulls the value right out of the URL path.',
     },
   },
   {
@@ -544,25 +643,38 @@ public class StudentController {
     levelTitle: 'Spring Boot',
     order: 4,
     title: 'Dependency Injection, @Service & @Repository',
-    subtitle: 'Clean 3-layer Spring Boot architecture',
+    subtitle: 'Organize code cleanly into 3 layers',
     xp: 180,
     estimatedMinutes: 16,
     mode: 'spring-boot',
     previewAppId: 'students',
-    conceptTitle: 'Controller → Service → Repository',
+    conceptTitle: 'Controller -> Service -> Repository',
     conceptExplanation:
-      'Production Spring Boot apps separate responsibilities: Controllers handle HTTP, `@Service` classes hold business rules, and `@Repository` classes manage data storage. Spring wires them together automatically via Dependency Injection (constructor injection or `@Autowired`).',
+      'In real apps, we split code into three jobs: Controller handles web requests, `@Service` holds business rules, and `@Repository` saves data. Spring connects them for you automatically (Dependency Injection).',
     whyItMatters:
-      'Keeping business logic out of controllers makes your codebase maintainable, modular, and easy to unit-test.',
+      'Putting everything inside one Controller file gets messy fast. Splitting into 3 layers keeps rules neat and easy to test.',
     analogy:
-      'In a hospital: Reception (Controller) checks you in, the Doctor (Service) diagnoses and applies medical rules, and Medical Records (Repository) stores your chart.',
+      'In a restaurant: the Waiter (Controller) takes orders, the Chef (Service) cooks by the recipe, and the Pantry (Repository) stores ingredients.',
+    codeWalkthrough: [
+      {
+        snippet: '@Service',
+        useLabel: 'Business rules layer',
+        whatItDoes: 'Marks `StudentService` so Spring creates one copy and shares it with Controllers.',
+        whyNeeded: 'Without `@Service`, Spring does not know how to pass `StudentService` into `StudentController`.',
+      },
+      {
+        snippet: 'public StudentService(StudentRepository repository)',
+        useLabel: 'Constructor injection',
+        whatItDoes: 'Asks Spring to hand over `StudentRepository` when building `StudentService`.',
+        whyNeeded: 'Guarantees `repository` is ready and never null when methods run.',
+      },
+    ],
     taskDescription:
-      'Annotate `StudentService` with `@Service` and inject `StudentRepository` via constructor. Implement `createStudent` in `StudentService` so it rejects blank names (`throw new IllegalArgumentException("Name is required")`), and wire `StudentController` to delegate to `StudentService`.',
-    expectedOutput: 'Layered Controller → Service → Repository executes cleanly.',
+      'Add `@Service` to `StudentService.java` and reject blank names in `create(Student student)` by throwing `new IllegalArgumentException("Name is required")`.',
+    expectedOutput: 'Blank names return 400 error; valid students save cleanly.',
     hints: [
-      'Add `@Service` above `public class StudentService`.',
-      'In `StudentService` constructor: `public StudentService(StudentRepository repository) { this.repository = repository; }`.',
-      'In `StudentController`, inject `StudentService` via constructor and call `studentService.getAll()` and `studentService.create(student)`.',
+      'Put `@Service` right above `public class StudentService`.',
+      'Inside `create`: `if (student.getName() == null || student.getName().isBlank()) { throw new IllegalArgumentException("Name is required"); }`',
     ],
     suggestedCommand: 'mvn spring-boot:run',
     files: [
@@ -702,15 +814,15 @@ public class StudentController {
       },
     ],
     quiz: {
-      question: 'Why is constructor injection preferred in modern Spring Boot?',
+      question: 'Why do developers pass dependencies into the constructor?',
       options: [
-        'Dependencies can be marked final and are guaranteed to exist when the class is constructed',
-        'It skips compilation checks',
-        'It automatically exposes REST endpoints',
-        'It avoids needing @Service or @Repository',
+        'It makes sure required services are ready before the class runs',
+        'It skips error checking',
+        'It turns classes into SQL tables',
+        'It hides REST endpoints',
       ],
       correctIndex: 0,
-      explanation: 'Constructor injection makes dependencies explicit, immutable (`final`), and easy to test.',
+      explanation: 'Constructor injection makes dependencies clear, safe, and easy to test.',
     },
   },
 
@@ -722,32 +834,76 @@ public class StudentController {
     levelTitle: 'Database Integration',
     order: 1,
     title: 'MySQL, JDBC & Relational Queries',
-    subtitle: 'Structured tables and SQL queries',
+    subtitle: 'Save and search rows in database tables',
     xp: 150,
     estimatedMinutes: 14,
     mode: 'sql',
     previewAppId: 'console',
-    conceptTitle: 'Relational Tables & SQL Fundamentals',
+    conceptTitle: 'MySQL Tables & Simple SQL Queries',
     conceptExplanation:
-      'Relational databases like MySQL store data in tables with typed columns and primary keys (`id`). JDBC sends SQL statements (`SELECT`, `INSERT`, `UPDATE`, `DELETE`) from Java to the database.',
+      'MySQL is a popular database that saves your data permanently inside tables—just like Excel sheets with named columns. Each row is one record, and SQL commands like `INSERT INTO` and `SELECT` add or read rows from MySQL.',
     whyItMatters:
-      'In-memory lists disappear when a server restarts. Relational databases persist your records safely on disk and allow fast indexed lookups.',
+      'Lists in Java memory disappear whenever the server restarts. Connecting Spring Boot to MySQL keeps your students, users, and orders saved safely on disk.',
     analogy:
-      'A relational table is like a strict spreadsheet where every row is a record and every column enforces a specific data type.',
+      'A MySQL table is a labeled filing cabinet: every column (`id`, `name`, `email`, `major`, `gpa`) enforces what kind of data belongs in that slot.',
+    whySeparateClass: {
+      title: 'How MySQL tables connect to Java classes',
+      fastApiComparison:
+        'Instead of passing loose JSON dicts into MySQL queries, Java pairs one MySQL table (`students`) with one Java class (`Student.java`):',
+      reasons: [
+        {
+          label: '1 Table = 1 Java Class',
+          detail: 'The MySQL `students` table (`id`, `name`, `email`, `major`) maps directly to `Student.java` fields.',
+        },
+        {
+          label: 'Column types match Java types',
+          detail: 'MySQL `BIGINT` -> Java `Long`, MySQL `VARCHAR` -> Java `String`, MySQL `DOUBLE` -> Java `double`.',
+        },
+      ],
+    },
+    codeWalkthrough: [
+      {
+        snippet: 'INSERT INTO students (name, email, major, gpa) VALUES (...);',
+        useLabel: 'Add a row in MySQL',
+        whatItDoes: 'Puts one new student record into the MySQL `students` table.',
+        whyNeeded: 'Listing column names guarantees each value lands in the exact right MySQL column.',
+      },
+      {
+        snippet: "SELECT * FROM students WHERE name = 'Sofia Patel';",
+        useLabel: 'Read rows from MySQL',
+        whatItDoes: 'Fetches all columns (`*`) from the MySQL `students` table where `name` matches.',
+        whyNeeded: 'Lets MySQL filter and return only the matching student instead of loading the entire table.',
+      },
+    ],
     taskDescription:
-      'Write SQL statements in `queries.sql` to insert a new student `(name, email, major, gpa)` with name `"Sofia Patel"`, email `"sofia@javalab.dev"`, major `"Data Engineering"`, gpa `3.95`, and then `SELECT * FROM students WHERE name = \'Sofia Patel\';`.',
-    expectedOutput: 'Query returns row for Sofia Patel with major Data Engineering.',
+      'In `queries.sql`, write a MySQL `INSERT INTO` for `"Sofia Patel"`, `"sofia@javalab.dev"`, `"Data Engineering"`, `3.95`, then write `SELECT * FROM students WHERE name = \'Sofia Patel\';`.',
+    expectedOutput: 'MySQL returns Sofia Patel row with major Data Engineering.',
     hints: [
-      'Use `INSERT INTO students (name, email, major, gpa) VALUES (\'Sofia Patel\', \'sofia@javalab.dev\', \'Data Engineering\', 3.95);`.',
-      'Follow with `SELECT * FROM students WHERE name = \'Sofia Patel\';`.',
+      'Write: `INSERT INTO students (name, email, major, gpa) VALUES (\'Sofia Patel\', \'sofia@javalab.dev\', \'Data Engineering\', 3.95);`',
+      'Then add: `SELECT * FROM students WHERE name = \'Sofia Patel\';`',
     ],
     suggestedCommand: 'mvn test',
     files: [
       {
+        path: 'schema.sql',
+        name: 'schema.sql',
+        language: 'sql',
+        readOnly: true,
+        content: `-- MySQL Table Definition for reference
+CREATE TABLE IF NOT EXISTS students (
+    id BIGINT AUTO_INCREMENT PRIMARY KEY,
+    name VARCHAR(120) NOT NULL,
+    email VARCHAR(160) NOT NULL,
+    major VARCHAR(100),
+    gpa DOUBLE
+);
+`,
+      },
+      {
         path: 'queries.sql',
         name: 'queries.sql',
         language: 'sql',
-        content: `-- Existing table: students(id, name, email, major, gpa)
+        content: `-- MySQL table: students(id, name, email, major, gpa)
 -- TODO: INSERT Sofia Patel into students
 
 -- TODO: SELECT Sofia Patel from students
@@ -764,15 +920,15 @@ public class StudentController {
       },
     ],
     quiz: {
-      question: 'Why must JDBC queries use PreparedStatement placeholders (?) instead of string concatenation?',
+      question: 'Why should Java JDBC code use `?` placeholders instead of joining user strings into SQL?',
       options: [
-        'To prevent SQL injection attacks and safely escape parameters',
-        'Because Java does not support Strings in SQL',
-        'To automatically create JSON responses',
-        'To skip database authentication',
+        'To block SQL injection attacks safely',
+        'Because SQL does not allow text',
+        'To turn SQL into JSON',
+        'To skip saving data',
       ],
       correctIndex: 0,
-      explanation: 'Parameterized queries separate SQL structure from user data, preventing SQL injection.',
+      explanation: 'Placeholders keep user text separate from SQL commands so attackers cannot alter your query.',
     },
   },
   {
@@ -782,28 +938,73 @@ public class StudentController {
     levelTitle: 'Database Integration',
     order: 2,
     title: 'Spring Data JPA & Entity CRUD',
-    subtitle: 'Zero-boilerplate database persistence',
+    subtitle: 'Save to the database without writing SQL',
     xp: 180,
     estimatedMinutes: 16,
     mode: 'spring-boot',
     previewAppId: 'students',
-    conceptTitle: '@Entity, @Id & JpaRepository<Entity, Long>',
+    conceptTitle: 'Connecting Spring Data JPA to MySQL',
     conceptExplanation:
-      'Spring Data JPA maps a Java `@Entity` class directly to a MySQL table. By defining an interface that extends `JpaRepository<Student, Long>`, Spring automatically generates `findAll()`, `findById()`, `save()`, and `deleteById()` at runtime—no SQL boilerplate required!',
+      'Spring Data JPA connects your `@Entity` Java class directly to a MySQL table. Using `application.properties`, Spring hooks up to MySQL (`jdbc:mysql://localhost:3306/javalab_db`), and `JpaRepository<Student, Long>` gives you `findAll()`, `save()`, and `deleteById()` without writing SQL.',
     whyItMatters:
-      '90% of enterprise Java backend services use Spring Data JPA so developers focus on domain logic instead of writing repetitive SQL CRUD.',
+      'You do not need to write manual MySQL `INSERT` or `SELECT` code for everyday CRUD—Spring Data JPA generates the MySQL queries for you.',
     analogy:
-      'Instead of writing raw assembly instructions for every row, `JpaRepository` gives you an automatic translator that turns Java method calls straight into SQL.',
+      'Think of `JpaRepository` as an automatic translator: you write `repository.save(student)` in Java and it sends the exact MySQL `INSERT` command behind the scenes.',
+    whySeparateClass: {
+      title: 'Why does JPA require an @Entity Student class?',
+      fastApiComparison:
+        'Unlike sending schemaless JSON dicts directly, MySQL needs fixed columns (`id`, `name`, `email`, `major`). Spring JPA reads your `Student` class to know how to build and query the MySQL table:',
+      reasons: [
+        {
+          label: 'Automatic MySQL table creation',
+          detail: 'With `ddl-auto=update`, Hibernate reads `@Entity Student` and creates the MySQL `student` table automatically.',
+        },
+        {
+          label: 'Primary key auto-increment',
+          detail: '`@Id` and `@GeneratedValue` tell MySQL to make `id` an `AUTO_INCREMENT PRIMARY KEY`.',
+        },
+      ],
+    },
+    codeWalkthrough: [
+      {
+        snippet: '@Entity\npublic class Student',
+        useLabel: 'MySQL table link',
+        whatItDoes: 'Tells Spring JPA that each `Student` object is one row in the MySQL `student` table.',
+        whyNeeded: 'Without `@Entity`, JPA ignores the class and never creates a MySQL table for it.',
+      },
+      {
+        snippet: 'public interface StudentRepository extends JpaRepository<Student, Long>',
+        useLabel: 'Free MySQL CRUD methods',
+        whatItDoes: 'Gives you `.findAll()`, `.save()`, `.findById()`, and `.deleteById()` backed by MySQL.',
+        whyNeeded: 'Saves hours of writing manual JDBC MySQL queries.',
+      },
+    ],
     taskDescription:
-      'In `StudentRepository.java`, extend `JpaRepository<Student, Long>`. In `StudentController.java`, use `repository.findAll()`, `repository.save(student)`, and `repository.deleteById(id)` to power the Student Management UI!',
-    expectedOutput: 'Database CRUD endpoints work with JpaRepository.',
+      'Make `StudentRepository` extend `JpaRepository<Student, Long>`. Check `application.properties` to see how MySQL is configured, then update `StudentController` to call `repository.findAll()`, `repository.save(student)`, and `repository.deleteById(id)`.',
+    expectedOutput: 'Student UI creates, lists, and deletes rows via MySQL + JpaRepository.',
     hints: [
-      'In `StudentRepository.java`: `public interface StudentRepository extends JpaRepository<Student, Long> { }`.',
-      'In `StudentController.getAll()`: `return repository.findAll();`.',
-      'In `StudentController.create()`: `return repository.save(student);`.',
+      'In `StudentRepository.java`: `public interface StudentRepository extends JpaRepository<Student, Long> {}`.',
+      'In `getAll()`: `return repository.findAll();`.',
+      'In `create()`: `return repository.save(student);`.',
     ],
     suggestedCommand: 'mvn spring-boot:run',
     files: [
+      {
+        path: 'src/main/resources/application.properties',
+        name: 'application.properties',
+        language: 'properties',
+        readOnly: true,
+        content: `# MySQL Database Connection Configuration
+spring.datasource.url=jdbc:mysql://localhost:3306/javalab_db
+spring.datasource.username=root
+spring.datasource.password=javalab
+spring.datasource.driver-class-name=com.mysql.cj.jdbc.Driver
+
+# Automatically sync @Entity classes to MySQL tables
+spring.jpa.hibernate.ddl-auto=update
+spring.jpa.show-sql=true
+`,
+      },
       {
         path: 'src/main/java/com/javalab/Student.java',
         name: 'Student.java',
@@ -910,15 +1111,15 @@ public class StudentController {
       },
     ],
     quiz: {
-      question: 'What does @GeneratedValue(strategy = GenerationType.IDENTITY) do on an @Entity @Id field?',
+      question: 'What does @GeneratedValue(strategy = GenerationType.IDENTITY) do?',
       options: [
-        'Hashes the user password',
-        'Lets the database auto-increment the primary key ID on insert',
-        'Exposes the entity as a REST endpoint',
-        'Validates email format',
+        'Scrambles user passwords',
+        'Automatically picks the next unique ID number (1, 2, 3...) when saving a row',
+        'Creates a REST endpoint',
+        'Checks email addresses',
       ],
       correctIndex: 1,
-      explanation: 'IDENTITY delegates primary key generation to the database auto-increment column.',
+      explanation: 'It lets the database assign a fresh ID number automatically for each new row.',
     },
   },
 
@@ -930,25 +1131,60 @@ public class StudentController {
     levelTitle: 'Advanced Backend',
     order: 1,
     title: 'DTOs, Validation & Global Exceptions',
-    subtitle: 'Bulletproof API input contracts',
+    subtitle: 'Block empty or broken form inputs cleanly',
     xp: 200,
     estimatedMinutes: 16,
     mode: 'spring-boot',
     previewAppId: 'students',
-    conceptTitle: '@Valid, @NotBlank, @Email & ResponseEntity',
+    conceptTitle: 'Checking Input Rules with @Valid',
     conceptExplanation:
-      'Never trust raw user input. Bean Validation annotations (`@NotBlank`, `@Email`) combined with `@Valid` on `@RequestBody` automatically reject malformed payloads with HTTP `400 Bad Request`. Using `ResponseEntity` gives you exact control over HTTP status codes like `201 Created` and `404 Not Found`.',
+      'Validation rules like `@NotBlank` and `@Email` check incoming forms before your method even runs. Putting `@Valid` in your controller turns bad input into a clean `400 Bad Request` error.',
     whyItMatters:
-      'Professional APIs return crisp, predictable error messages when clients send bad data rather than crashing with 500 Internal Server Error.',
+      'Without validation, blank names or fake emails can sneak into your database and cause bugs later.',
     analogy:
-      '`@Valid` is a bouncer checking IDs at the door before anyone reaches the VIP lounge (`Controller` logic).',
+      '`@Valid` is like a ticket checker at a gate—if your ticket is missing details, you are politely stopped before entering.',
+    whySeparateClass: {
+      title: 'Why create a separate StudentRequest DTO class for API input?',
+      fastApiComparison:
+        'You might wonder: why make `StudentRequest.java` separate from raw JSON or even separate from the MySQL `@Entity Student`? Just like Pydantic schemas in FastAPI, a DTO protects your API:',
+      reasons: [
+        {
+          label: 'Hide internal MySQL columns',
+          detail: 'Users should not send `id` or `role="ADMIN"` in JSON. `StudentRequest` only accepts safe fields (`name`, `email`, `major`).',
+        },
+        {
+          label: 'Keep validation rules tidy',
+          detail: 'Putting `@NotBlank` and `@Email` on `StudentRequest` keeps your controller clean and rejects bad requests automatically.',
+        },
+      ],
+    },
+    codeWalkthrough: [
+      {
+        snippet: '@NotBlank\nprivate String name;',
+        useLabel: 'Block empty text',
+        whatItDoes: 'Rejects `null`, `""`, or spaces-only `"   "`.',
+        whyNeeded: 'Ensures every student has a real name.',
+      },
+      {
+        snippet: '@Valid @RequestBody StudentRequest req',
+        useLabel: 'Turn on checking',
+        whatItDoes: 'Tells Spring to actually run the `@NotBlank` and `@Email` checks on `req`.',
+        whyNeeded: 'If you forget `@Valid`, Spring ignores the rules on `StudentRequest`!',
+      },
+      {
+        snippet: 'ResponseEntity.status(HttpStatus.CREATED).body(saved)',
+        useLabel: 'Send exact status code',
+        whatItDoes: 'Returns HTTP 201 Created instead of generic 200 OK.',
+        whyNeeded: 'Follows clean REST rules so frontends know a new record was created.',
+      },
+    ],
     taskDescription:
-      'In `StudentRequest.java`, add `@NotBlank` on `name` and `@Email` on `email`. In `StudentController.java`, add `@Valid` before `@RequestBody StudentRequest req` and return `ResponseEntity.status(HttpStatus.CREATED).body(saved)`.',
-    expectedOutput: 'Invalid payloads return 400 Bad Request; valid payloads return 201 Created.',
+      'In `StudentRequest.java`, add `@NotBlank` on `name` and `@NotBlank` + `@Email` on `email`. In `StudentController.java`, add `@Valid` before `@RequestBody` and return `ResponseEntity.status(HttpStatus.CREATED).body(saved)`.',
+    expectedOutput: 'Bad emails get HTTP 400; valid requests get HTTP 201.',
     hints: [
-      'Put `@NotBlank` above `private String name;` and `@Email` above `private String email;`.',
-      'In `create(...)`, change parameter to `@Valid @RequestBody StudentRequest req`.',
-      'Return `ResponseEntity.status(HttpStatus.CREATED).body(saved);`.',
+      'Put `@NotBlank` above `private String name;`, and `@NotBlank` + `@Email` above `private String email;`.',
+      'Change parameter to `(@Valid @RequestBody StudentRequest req)`.',
+      'Change return to `return ResponseEntity.status(HttpStatus.CREATED).body(saved);`.',
     ],
     suggestedCommand: 'mvn spring-boot:run',
     files: [
@@ -1002,7 +1238,7 @@ public class StudentController {
 
     @PostMapping
     public ResponseEntity<Map<String, Object>> create(@RequestBody StudentRequest req) {
-        // TODO: Add @Valid next to @RequestBody above, then return 201 Created
+        // TODO: Add @Valid before @RequestBody above, and return 201 Created below
         Map<String, Object> saved = new HashMap<>();
         saved.put("id", nextId++);
         saved.put("name", req.getName());
@@ -1040,10 +1276,10 @@ public class StudentController {
       },
     ],
     quiz: {
-      question: 'Which annotation triggers Bean Validation checks on a @RequestBody parameter?',
+      question: 'Which annotation tells Spring to actually check @NotBlank and @Email rules?',
       options: ['@Checked', '@Valid', '@Verify', '@NotNull'],
       correctIndex: 1,
-      explanation: '@Valid tells Spring MVC to validate constraints like @NotBlank and @Email before invoking the controller method.',
+      explanation: 'Without @Valid on the controller parameter, validation annotations are skipped.',
     },
   },
   {
@@ -1053,25 +1289,44 @@ public class StudentController {
     levelTitle: 'Advanced Backend',
     order: 2,
     title: 'Spring Security, Password Hashing & JWT',
-    subtitle: 'Stateless token authentication',
+    subtitle: 'Keep passwords safe and issue login tokens',
     xp: 220,
     estimatedMinutes: 18,
     mode: 'spring-boot',
     previewAppId: 'auth',
-    conceptTitle: 'BCrypt Hashing & Stateless JWT Tokens',
+    conceptTitle: 'Hashing Passwords & Login Tokens',
     conceptExplanation:
-      'Never store plain-text passwords—always hash them with `BCrypt.hashpw(password)` and verify logins with `BCrypt.checkpw(raw, hash)`. Upon login, issue a signed JWT token (`JwtUtil.generateToken(email)`) that clients send in the `Authorization: Bearer <token>` header.',
+      'Never save plain passwords! Scramble them one-way with `BCrypt.hashpw(...)` when a user signs up. When they log in, check with `BCrypt.checkpw(...)` and hand them a signed JWT token (`JwtUtil.generateToken(email)`).',
     whyItMatters:
-      'Stateless JWT authentication scales across distributed microservices without storing session state in server memory.',
+      'If someone ever leaks your database, hashed passwords keep users protected—and JWT tokens let users stay logged in safely.',
     analogy:
-      'A JWT is like a tamper-proof concert wristband stamped at the gate: you show your ID once at login, get the signed wristband, and every stage inside trusts it.',
+      'A JWT is like a stamped concert wristband: show your ticket once at the door, and every stage inside lets you in when they see the wristband.',
+    codeWalkthrough: [
+      {
+        snippet: 'userHashes.put(email, BCrypt.hashpw(password));',
+        useLabel: 'Scramble password safely',
+        whatItDoes: 'Turns `"Secret123!"` into an unreadable random-looking hash before storing.',
+        whyNeeded: 'Plain passwords can be stolen easily; hashes cannot be reversed back.',
+      },
+      {
+        snippet: 'BCrypt.checkpw(password, storedHash)',
+        useLabel: 'Check login password',
+        whatItDoes: 'Safely tests whether the typed password matches the stored hash.',
+        whyNeeded: 'Returns true only for the real password without ever decoding the hash.',
+      },
+      {
+        snippet: 'JwtUtil.generateToken(email)',
+        useLabel: 'Create login token',
+        whatItDoes: 'Builds a signed token proving who logged in.',
+        whyNeeded: 'The frontend sends this token on future requests to unlock protected routes like `/api/auth/me`.',
+      },
+    ],
     taskDescription:
-      'In `AuthController.java`, hash the password on `POST /api/auth/register` with `BCrypt.hashpw(req.getPassword())`. On `POST /api/auth/login`, verify with `BCrypt.checkpw(...)` and return `Map.of("token", JwtUtil.generateToken(email))`.',
-    expectedOutput: 'Register + Login flow works in the Live Auth Preview.',
+      'In `AuthController.java`, save `BCrypt.hashpw(password)` in `register`. In `login`, verify with `BCrypt.checkpw(password, storedHash)` and return `Map.of("token", JwtUtil.generateToken(email), "email", email)`.',
+    expectedOutput: 'Sign Up, Login, and Protected /me profile work in the Live Auth Preview.',
     hints: [
-      'In `register`: store `BCrypt.hashpw(body.get("password"))` in `userHashes`.',
-      'In `login`: check `BCrypt.checkpw(password, storedHash)`. If false, return `ResponseEntity.status(HttpStatus.UNAUTHORIZED).body(Map.of("error", "Invalid credentials"))`.',
-      'If valid, return `ResponseEntity.ok(Map.of("token", JwtUtil.generateToken(email), "email", email))`.',
+      'In `register`: `userHashes.put(email, BCrypt.hashpw(password));`',
+      'In `login`: `if (storedHash != null && BCrypt.checkpw(password, storedHash)) { return ResponseEntity.ok(Map.of("token", JwtUtil.generateToken(email), "email", email)); }`',
     ],
     suggestedCommand: 'mvn spring-boot:run',
     files: [
@@ -1103,7 +1358,7 @@ public class AuthController {
         String email = body.get("email");
         String password = body.get("password");
         String storedHash = userHashes.get(email);
-        // TODO: Verify BCrypt.checkpw(password, storedHash) and return JWT token
+        // TODO: Check BCrypt.checkpw(password, storedHash) and return JWT token
         return ResponseEntity.status(HttpStatus.UNAUTHORIZED).body(Map.of("error", "Not implemented"));
     }
 
@@ -1134,7 +1389,7 @@ public class AuthController {
       {
         id: 'tc-2',
         name: 'Logs in and returns JWT token',
-        description: 'POST /api/auth/login verifies BCrypt hash and issues JWT',
+        description: 'POST /api/auth/login verifies BCrypt and issues JWT',
         type: 'http',
         hidden: true,
         method: 'POST',
@@ -1145,15 +1400,15 @@ public class AuthController {
       },
     ],
     quiz: {
-      question: 'Why should passwords be hashed with BCrypt instead of encrypted or stored as plain text?',
+      question: 'Why do we hash passwords with BCrypt instead of saving plain text?',
       options: [
-        'BCrypt is a slow, salted one-way hash resistant to rainbow tables and brute-force attacks',
-        'BCrypt compresses the database size by 90%',
-        'BCrypt allows admins to read user passwords in plain text',
-        'JWT tokens cannot contain email addresses without BCrypt',
+        'BCrypt scrambles passwords one-way so leaked databases do not expose real passwords',
+        'BCrypt makes the file smaller',
+        'BCrypt lets admins view user passwords easily',
+        'JWT tokens require plain text passwords',
       ],
       correctIndex: 0,
-      explanation: 'BCrypt is a salted, intentionally slow one-way hashing function designed specifically for password security.',
+      explanation: 'BCrypt is a one-way salted hash built specifically to keep passwords safe.',
     },
   },
 ];

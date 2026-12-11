@@ -791,7 +791,9 @@ function buildJSClass(
       ctor.params.forEach((p, pi) => {
         js += `      let ${p} = __args[${pi}];\n`;
       });
-      let cBody = transformJavaBlock(ctor.body, fields.map((f) => f.name));
+      const ctorInstanceFields = fields.filter((f) => !f.isStatic).map((f) => f.name);
+      const ctorInstanceMethods = methods.filter((m) => !m.isStatic).map((m) => m.name);
+      let cBody = transformJavaBlock(ctor.body, ctorInstanceFields, ctorInstanceMethods, ctor.params);
       // Handle super(...) inside constructor body if present
       cBody = cBody.replace(/\bsuper\s*\([^)]*\)\s*;/g, '');
       js += `      ${cBody}\n`;
@@ -885,7 +887,7 @@ function transformJavaBlock(
     '(?:var|int|long|double|float|boolean|char|short|byte|String|Integer|Long|Double|Boolean|Object|Scanner|File|FileWriter|BufferedReader|StringBuilder|LocalDate|LocalDateTime|ResponseEntity(?:<[^>]+>)?|Optional(?:<[^>]+>)?|List(?:<[^>]+>)?|ArrayList(?:<[^>]+>)?|Map(?:<[^>]+>)?|HashMap(?:<[^>]+>)?|Set(?:<[^>]+>)?|HashSet(?:<[^>]+>)?|[A-Z][A-Za-z0-9_]*(?:<[^>]+>)?)(?:\\[\\])*';
 
   const varDeclRegex = new RegExp(
-    `(^|[;{}\n]\\s*)(?:final\\s+)?${javaTypes}\\s+([a-zA-Z_]\\w*)\\s*(=|;)`,
+    `((?:^|[;{}\n])\\s*)(?:final\\s+)?${javaTypes}\\s+([a-zA-Z_]\\w*)\\s*(=|;)`,
     'gm'
   );
   code = code.replace(varDeclRegex, '$1let $2 $3');

@@ -279,6 +279,81 @@ export default function App() {
     appendTerminal([{ type: 'info', text: `Saved ${files.length} workspace file(s).` }]);
   }, [sessionId, activeItemId, files, appendTerminal]);
 
+  const handleCreateFile = useCallback(
+    async (newFile: ProjectFile) => {
+      const nextFiles = [...files, newFile];
+      setFiles(nextFiles);
+      setActiveFilePath(newFile.path);
+      setDirtyFiles((prev) => ({ ...prev, [newFile.path]: false }));
+      await fetch('/api/workspace/save', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ sessionId, itemId: activeItemId, files: nextFiles }),
+      }).catch(() => {});
+      appendTerminal([{ type: 'info', text: `Created ${newFile.path}` }]);
+    },
+    [files, sessionId, activeItemId, appendTerminal]
+  );
+
+  const handleDeleteFile = useCallback(
+    async (targetPath: string) => {
+      if (files.length <= 1) return;
+      const nextFiles = files.filter((f) => f.path !== targetPath);
+      setFiles(nextFiles);
+      if (activeFilePath === targetPath) {
+        setActiveFilePath(nextFiles[0]?.path || '');
+      }
+      setDirtyFiles((prev) => {
+        const copy = { ...prev };
+        delete copy[targetPath];
+        return copy;
+      });
+      await fetch('/api/workspace/delete-file', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ sessionId, itemId: activeItemId, filePath: targetPath }),
+      }).catch(() => {});
+      appendTerminal([{ type: 'info', text: `Deleted ${targetPath}` }]);
+    },
+    [files, activeFilePath, sessionId, activeItemId, appendTerminal]
+  );
+
+  const handleRenameFile = useCallback(
+    async (oldPath: string, newPath: string) => {
+      const newName = newPath.split('/').pop() || newPath;
+      const lower = newName.toLowerCase();
+      const nextLang: ProjectFile['language'] = lower.endsWith('.xml')
+        ? 'xml'
+        : lower.endsWith('.properties')
+        ? 'properties'
+        : lower.endsWith('.sql')
+        ? 'sql'
+        : lower.endsWith('.json')
+        ? 'json'
+        : 'java';
+
+      const nextFiles = files.map((f) =>
+        f.path === oldPath ? { ...f, path: newPath, name: newName, language: nextLang } : f
+      );
+      setFiles(nextFiles);
+      if (activeFilePath === oldPath) {
+        setActiveFilePath(newPath);
+      }
+      await fetch('/api/workspace/rename-file', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ sessionId, itemId: activeItemId, oldPath, newPath }),
+      }).catch(() => {});
+      await fetch('/api/workspace/save', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ sessionId, itemId: activeItemId, files: nextFiles }),
+      }).catch(() => {});
+      appendTerminal([{ type: 'info', text: `Renamed ${oldPath} -> ${newPath}` }]);
+    },
+    [files, activeFilePath, sessionId, activeItemId, appendTerminal]
+  );
+
   const handleResetFiles = useCallback(async () => {
     const starterFiles = currentLesson?.files ?? currentProject?.files ?? [];
     await fetch('/api/workspace/reset', {
@@ -767,6 +842,9 @@ export default function App() {
                     );
                     setDirtyFiles((prev) => ({ ...prev, [filePath]: true }));
                   }}
+                  onCreateFile={handleCreateFile}
+                  onDeleteFile={handleDeleteFile}
+                  onRenameFile={handleRenameFile}
                   onSave={handleSaveFiles}
                   onRun={handleRunCode}
                   onStopServer={handleStopServer}

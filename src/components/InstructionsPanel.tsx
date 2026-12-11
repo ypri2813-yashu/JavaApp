@@ -10,6 +10,8 @@ import {
   HelpCircle,
   AlertTriangle,
   PanelLeftClose,
+  Code2,
+  Layers,
 } from 'lucide-react';
 import type {
   DiagnosticItem,
@@ -58,7 +60,6 @@ export const InstructionsPanel: React.FC<InstructionsPanelProps> = ({
   const [selectedOption, setSelectedOption] = useState<number | null>(null);
   const [quizChecked, setQuizChecked] = useState(false);
 
-  // Reset local hint & quiz state when switching lesson/project
   const itemKey = lesson?.id ?? project?.id ?? 'none';
   const [lastKey, setLastKey] = useState(itemKey);
   if (itemKey !== lastKey) {
@@ -90,7 +91,7 @@ export const InstructionsPanel: React.FC<InstructionsPanelProps> = ({
 
   return (
     <section
-      aria-label="Learning Instructions"
+      aria-label="Side Tutorial and Instructions"
       className="h-full flex flex-col border-r overflow-hidden transition-colors duration-150"
       style={{
         backgroundColor: 'var(--bg-panel)',
@@ -113,7 +114,7 @@ export const InstructionsPanel: React.FC<InstructionsPanelProps> = ({
               color: activeTab === 'guide' ? 'var(--accent)' : 'var(--text-secondary)',
             }}
           >
-            Instructions
+            Tutorial
           </button>
           <button
             type="button"
@@ -149,7 +150,7 @@ export const InstructionsPanel: React.FC<InstructionsPanelProps> = ({
         <button
           type="button"
           onClick={onCollapse}
-          title="Collapse instructions panel"
+          title="Collapse tutorial panel"
           className="w-7 h-7 rounded-md flex items-center justify-center cursor-pointer hover:opacity-80 shrink-0"
           style={{ color: 'var(--text-secondary)' }}
         >
@@ -157,11 +158,11 @@ export const InstructionsPanel: React.FC<InstructionsPanelProps> = ({
         </button>
       </div>
 
-      {/* Scrollable Body */}
+      {/* Scrollable Tutorial Body */}
       <div className="flex-1 overflow-y-auto p-4 space-y-5 text-[13.5px] leading-relaxed">
         {activeTab === 'guide' && lesson && (
           <>
-            {/* Breadcrumb & Title */}
+            {/* Header */}
             <div>
               <div
                 className="flex items-center gap-2 text-xs font-medium mb-1.5"
@@ -183,7 +184,7 @@ export const InstructionsPanel: React.FC<InstructionsPanelProps> = ({
                     style={{ color: 'var(--success)' }}
                   >
                     <CheckCircle2 className="w-4 h-4" />
-                    <span>Passed</span>
+                    <span>Done</span>
                   </span>
                 )}
               </div>
@@ -194,15 +195,73 @@ export const InstructionsPanel: React.FC<InstructionsPanelProps> = ({
 
             <div className="border-t" style={{ borderColor: 'var(--border-color)' }} />
 
-            {/* Concept */}
-            <div className="space-y-2">
-              <h2 className="text-xs font-semibold uppercase tracking-wide" style={{ color: 'var(--accent)' }}>
-                {lesson.conceptTitle}
+            {/* 1. Simple Idea */}
+            <div className="space-y-1.5">
+              <h2 className="text-xs font-bold uppercase tracking-wide" style={{ color: 'var(--accent)' }}>
+                1. Simple Idea — {lesson.conceptTitle}
               </h2>
               <p style={{ color: 'var(--text-primary)' }}>{lesson.conceptExplanation}</p>
             </div>
 
-            {/* Why It Matters */}
+            {/* 2. Highlighted Code Guide */}
+            {lesson.codeWalkthrough && lesson.codeWalkthrough.length > 0 && (
+              <div className="space-y-2.5">
+                <div className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wide" style={{ color: 'var(--accent)' }}>
+                  <Code2 className="w-3.5 h-3.5" />
+                  <span>2. Code Guide — How &amp; Why Each Part Works</span>
+                </div>
+
+                <div className="space-y-2.5">
+                  {lesson.codeWalkthrough.map((item, idx) => (
+                    <div
+                      key={idx}
+                      className="rounded-lg border overflow-hidden"
+                      style={{
+                        backgroundColor: 'var(--bg-secondary)',
+                        borderColor: 'var(--border-color)',
+                      }}
+                    >
+                      <div
+                        className="px-3 py-1.5 border-b flex items-center justify-between gap-2 text-[11px] font-semibold"
+                        style={{
+                          borderColor: 'var(--border-color)',
+                          backgroundColor: 'var(--accent-soft)',
+                          color: 'var(--accent)',
+                        }}
+                      >
+                        <span>Use: {item.useLabel}</span>
+                      </div>
+                      <pre
+                        className="px-3 py-2 text-[12px] font-mono overflow-x-auto border-b"
+                        style={{
+                          backgroundColor: 'var(--bg-panel)',
+                          borderColor: 'var(--border-color)',
+                          color: 'var(--text-primary)',
+                        }}
+                      >
+                        {item.snippet}
+                      </pre>
+                      <div className="px-3 py-2 space-y-1 text-[12.5px]">
+                        <div>
+                          <span className="font-semibold" style={{ color: 'var(--text-primary)' }}>
+                            What it does:{' '}
+                          </span>
+                          <span style={{ color: 'var(--text-secondary)' }}>{item.whatItDoes}</span>
+                        </div>
+                        <div>
+                          <span className="font-semibold" style={{ color: 'var(--text-primary)' }}>
+                            Why we need it:{' '}
+                          </span>
+                          <span style={{ color: 'var(--text-secondary)' }}>{item.whyNeeded}</span>
+                        </div>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {/* 3. Why It Matters */}
             <div
               className="p-3 rounded-lg border space-y-1"
               style={{
@@ -210,22 +269,66 @@ export const InstructionsPanel: React.FC<InstructionsPanelProps> = ({
                 borderColor: 'var(--border-color)',
               }}
             >
-              <div className="text-xs font-semibold" style={{ color: 'var(--text-primary)' }}>
-                Why this matters in backend engineering
+              <div className="text-xs font-bold" style={{ color: 'var(--text-primary)' }}>
+                Why real apps use this
               </div>
               <p className="text-[12.5px]" style={{ color: 'var(--text-secondary)' }}>
                 {lesson.whyItMatters}
               </p>
             </div>
 
-            {/* Real-World Analogy */}
+            {/* 3b. Why Java Uses Separate Model / DTO Classes (vs FastAPI raw JSON) */}
+            {lesson.whySeparateClass && (
+              <div
+                className="rounded-lg border overflow-hidden"
+                style={{
+                  backgroundColor: 'var(--bg-secondary)',
+                  borderColor: 'var(--border-color)',
+                }}
+              >
+                <div
+                  className="px-3 py-2 border-b flex items-center gap-1.5 text-xs font-bold"
+                  style={{
+                    borderColor: 'var(--border-color)',
+                    backgroundColor: 'var(--accent-soft)',
+                    color: 'var(--accent)',
+                  }}
+                >
+                  <Layers className="w-3.5 h-3.5 shrink-0" />
+                  <span>{lesson.whySeparateClass.title}</span>
+                </div>
+                <div className="p-3 space-y-2.5 text-[12.5px]">
+                  <p style={{ color: 'var(--text-primary)' }}>
+                    {lesson.whySeparateClass.fastApiComparison}
+                  </p>
+                  <ul className="space-y-1.5">
+                    {lesson.whySeparateClass.reasons.map((reason, idx) => (
+                      <li key={idx} className="flex items-start gap-2">
+                        <span
+                          className="mt-1.5 w-1.5 h-1.5 rounded-full shrink-0"
+                          style={{ backgroundColor: 'var(--accent)' }}
+                        />
+                        <div>
+                          <span className="font-semibold" style={{ color: 'var(--text-primary)' }}>
+                            {reason.label}:{' '}
+                          </span>
+                          <span style={{ color: 'var(--text-secondary)' }}>{reason.detail}</span>
+                        </div>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              </div>
+            )}
+
+            {/* 4. Everyday Example */}
             <div className="space-y-1">
               <div
-                className="flex items-center gap-1.5 text-xs font-semibold"
+                className="flex items-center gap-1.5 text-xs font-bold"
                 style={{ color: 'var(--text-primary)' }}
               >
                 <BookOpen className="w-3.5 h-3.5" style={{ color: 'var(--accent)' }} />
-                <span>Real-World Analogy</span>
+                <span>Everyday Example</span>
               </div>
               <p className="text-[13px]" style={{ color: 'var(--text-secondary)' }}>
                 {lesson.analogy}
@@ -234,16 +337,16 @@ export const InstructionsPanel: React.FC<InstructionsPanelProps> = ({
 
             <div className="border-t" style={{ borderColor: 'var(--border-color)' }} />
 
-            {/* Coding Task */}
+            {/* 5. Your Task */}
             <div className="space-y-2.5">
               <h2 className="text-sm font-bold" style={{ color: 'var(--text-primary)' }}>
-                Your Task
+                Your Turn to Code
               </h2>
               <p>{lesson.taskDescription}</p>
 
               <div className="space-y-1">
                 <div className="text-xs font-medium" style={{ color: 'var(--text-secondary)' }}>
-                  Expected Output
+                  Expected Result
                 </div>
                 <pre
                   className="p-2.5 rounded-lg border text-xs font-mono overflow-x-auto"
@@ -264,7 +367,7 @@ export const InstructionsPanel: React.FC<InstructionsPanelProps> = ({
                 <div className="flex items-center justify-between">
                   <span className="text-xs font-semibold flex items-center gap-1.5">
                     <Lightbulb className="w-3.5 h-3.5" style={{ color: 'var(--warning)' }} />
-                    <span>Progressive Hints ({revealedHints}/{hints.length})</span>
+                    <span>Need Help? ({revealedHints}/{hints.length})</span>
                   </span>
                   {revealedHints < hints.length && (
                     <button
@@ -277,7 +380,7 @@ export const InstructionsPanel: React.FC<InstructionsPanelProps> = ({
                         color: 'var(--accent)',
                       }}
                     >
-                      Reveal Hint {revealedHints + 1}
+                      Show Hint {revealedHints + 1}
                     </button>
                   )}
                 </div>
@@ -335,10 +438,69 @@ export const InstructionsPanel: React.FC<InstructionsPanelProps> = ({
 
             <p>{project.description}</p>
 
+            {project.codeWalkthrough && project.codeWalkthrough.length > 0 && (
+              <div className="space-y-2.5">
+                <div
+                  className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wide"
+                  style={{ color: 'var(--accent)' }}
+                >
+                  <Code2 className="w-3.5 h-3.5" />
+                  <span>Architecture Guide</span>
+                </div>
+                <div className="space-y-2">
+                  {project.codeWalkthrough.map((item, idx) => (
+                    <div
+                      key={idx}
+                      className="rounded-lg border overflow-hidden"
+                      style={{
+                        backgroundColor: 'var(--bg-secondary)',
+                        borderColor: 'var(--border-color)',
+                      }}
+                    >
+                      <div
+                        className="px-3 py-1.5 border-b text-[11px] font-semibold"
+                        style={{
+                          borderColor: 'var(--border-color)',
+                          backgroundColor: 'var(--accent-soft)',
+                          color: 'var(--accent)',
+                        }}
+                      >
+                        Use: {item.useLabel}
+                      </div>
+                      <pre
+                        className="px-3 py-2 text-[12px] font-mono overflow-x-auto border-b"
+                        style={{
+                          backgroundColor: 'var(--bg-panel)',
+                          borderColor: 'var(--border-color)',
+                          color: 'var(--text-primary)',
+                        }}
+                      >
+                        {item.snippet}
+                      </pre>
+                      <div className="px-3 py-2 space-y-1 text-[12.5px]">
+                        <div>
+                          <span className="font-semibold" style={{ color: 'var(--text-primary)' }}>
+                            What it does:{' '}
+                          </span>
+                          <span style={{ color: 'var(--text-secondary)' }}>{item.whatItDoes}</span>
+                        </div>
+                        <div>
+                          <span className="font-semibold" style={{ color: 'var(--text-primary)' }}>
+                            Why we need it:{' '}
+                          </span>
+                          <span style={{ color: 'var(--text-secondary)' }}>{item.whyNeeded}</span>
+                        </div>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+
             {/* Required Endpoints Table */}
             <div className="space-y-2">
               <h2 className="text-xs font-semibold uppercase tracking-wide" style={{ color: 'var(--accent)' }}>
-                Endpoints to Implement
+                Endpoints to Build
               </h2>
               <div
                 className="rounded-lg border divide-y overflow-hidden"
@@ -379,7 +541,7 @@ export const InstructionsPanel: React.FC<InstructionsPanelProps> = ({
                         color: 'var(--accent)',
                       }}
                     >
-                      Reveal Hint {revealedHints + 1}
+                      Show Hint {revealedHints + 1}
                     </button>
                   )}
                 </div>
@@ -406,9 +568,9 @@ export const InstructionsPanel: React.FC<InstructionsPanelProps> = ({
           <div className="space-y-4">
             <div className="flex items-center justify-between gap-2">
               <div>
-                <h2 className="text-sm font-bold">Automated Test Suite</h2>
+                <h2 className="text-sm font-bold">Automatic Checks</h2>
                 <p className="text-xs" style={{ color: 'var(--text-secondary)' }}>
-                  Executes visible &amp; hidden assertions against your Java code.
+                  Runs visible and hidden checks against your Java code.
                 </p>
               </div>
               <button
@@ -432,14 +594,14 @@ export const InstructionsPanel: React.FC<InstructionsPanelProps> = ({
               >
                 <div className="font-semibold flex items-center gap-1.5" style={{ color: 'var(--error)' }}>
                   <AlertTriangle className="w-3.5 h-3.5" />
-                  <span>Compilation Errors</span>
+                  <span>Code Errors Found</span>
                 </div>
                 {diagnostics.map((d, idx) => (
                   <div key={idx} className="font-mono text-[11.5px]">
                     {d.file}:{d.line}: {d.message}
                     {d.suggestion && (
                       <div className="font-sans mt-0.5" style={{ color: 'var(--text-secondary)' }}>
-                        Suggestion: {d.suggestion}
+                        Tip: {d.suggestion}
                       </div>
                     )}
                   </div>
@@ -455,7 +617,7 @@ export const InstructionsPanel: React.FC<InstructionsPanelProps> = ({
                   borderColor: 'var(--border-color)',
                 }}
               >
-                <div className="font-semibold">Suggestions</div>
+                <div className="font-semibold">Tips</div>
                 {suggestions.map((s, i) => (
                   <div key={i}>{s}</div>
                 ))}
@@ -508,7 +670,7 @@ export const InstructionsPanel: React.FC<InstructionsPanelProps> = ({
                       )}
                     </div>
                     <p className="text-[11.5px]" style={{ color: 'var(--text-secondary)' }}>
-                      {spec.hidden ? 'Hidden test case — validates edge behavior.' : spec.description}
+                      {spec.hidden ? 'Hidden check — makes sure your code works for all inputs.' : spec.description}
                     </p>
                     {res && !res.passed && !spec.hidden && (
                       <div className="text-[11px] font-mono pt-1 space-y-0.5" style={{ color: 'var(--error)' }}>
@@ -528,10 +690,10 @@ export const InstructionsPanel: React.FC<InstructionsPanelProps> = ({
           <div className="space-y-4">
             <div className="flex items-center gap-2">
               <HelpCircle className="w-4 h-4" style={{ color: 'var(--accent)' }} />
-              <h2 className="text-sm font-bold">Concept Check</h2>
+              <h2 className="text-sm font-bold">Quick Check</h2>
               {quizCompleted && (
                 <span className="text-xs font-semibold ml-auto" style={{ color: 'var(--success)' }}>
-                  Completed (+20 XP)
+                  Passed (+20 XP)
                 </span>
               )}
             </div>

@@ -9,25 +9,45 @@ export const CURRICULUM_PART_1: LessonItem[] = [
     levelTitle: 'Java Foundations',
     order: 1,
     title: 'Variables & Data Types',
-    subtitle: 'Store typed values in memory',
+    subtitle: 'Save names, numbers, and yes/no values',
     xp: 50,
     estimatedMinutes: 8,
     mode: 'java',
     previewAppId: 'console',
-    conceptTitle: 'Strong Typing in Java',
+    conceptTitle: 'What is a Variable?',
     conceptExplanation:
-      'In Java, every variable must declare the exact kind of data it holds before you store anything in it: int for whole numbers, double for decimals, boolean for true/false, and String for text.',
+      'A variable is a named box in your computer memory that holds a value. In Java, you tell the computer what kind of thing goes inside the box before you use it: String for words, int for whole numbers, double for decimals, and boolean for true or false.',
     whyItMatters:
-      'Backend APIs receive user profiles, prices, and flags. Declaring strict types prevents a text string from accidentally being treated like a number in your database.',
+      'When someone signs up on a website, your backend saves their name (String), age (int), and whether their account is active (boolean). Naming the right type stops mistakes like adding a word to a number.',
     analogy:
-      'Think of labeled storage boxes in a warehouse: a box labeled "Fragile Glass" only accepts glass items, so the shipping crew never crushes it with bricks.',
+      'Think of labeled kitchen jars: one jar says "Sugar" and another says "Salt". You never mix them up because the label tells you what fits inside.',
+    codeWalkthrough: [
+      {
+        snippet: 'String serviceName = "Student API";',
+        useLabel: 'Text values',
+        whatItDoes: 'Creates a box named serviceName and stores words inside double quotes.',
+        whyNeeded: 'Without quotes or the word String, Java will not know this is text.',
+      },
+      {
+        snippet: 'int port = 8080;',
+        useLabel: 'Whole numbers',
+        whatItDoes: 'Saves the whole number 8080 inside a box named port.',
+        whyNeeded: 'You need int so you can do math or set server port numbers cleanly.',
+      },
+      {
+        snippet: 'boolean active = true;',
+        useLabel: 'True or False flags',
+        whatItDoes: 'Stores a simple yes (true) or no (false) answer.',
+        whyNeeded: 'Helps your app check things like "is the user logged in?" or "is the server running?".',
+      },
+    ],
     taskDescription:
-      'Inside Main.java, declare a String variable `serviceName` set to `"Student API"`, an int `port` set to `8080`, and a boolean `active` set to `true`. Print them in the exact format shown below.',
+      'In Main.java, make three variables: `String serviceName = "Student API";`, `int port = 8080;`, and `boolean active = true;`. Then print all three lines as shown below.',
     expectedOutput: 'Service: Student API\nPort: 8080\nActive: true',
     hints: [
-      'Use `String serviceName = "Student API";` with double quotes for text.',
-      'Use `int port = 8080;` and `boolean active = true;` without quotes.',
-      'Print each line with `System.out.println("Service: " + serviceName);`.',
+      'Start with `String serviceName = "Student API";` using double quotes.',
+      'Add `int port = 8080;` and `boolean active = true;` without quotes.',
+      'Print each line using `System.out.println("Service: " + serviceName);`.',
     ],
     suggestedCommand: 'java Main.java',
     files: [
@@ -37,7 +57,7 @@ export const CURRICULUM_PART_1: LessonItem[] = [
         language: 'java',
         content: `public class Main {
     public static void main(String[] args) {
-        // TODO: Declare serviceName (String), port (int), and active (boolean)
+        // TODO: Create serviceName (String), port (int), and active (boolean)
         
         // TODO: Print Service, Port, and Active lines
         
@@ -64,10 +84,10 @@ export const CURRICULUM_PART_1: LessonItem[] = [
       },
     ],
     quiz: {
-      question: 'Which Java data type stores a decimal price like 19.99?',
+      question: 'Which type should you use to store a price like 19.99?',
       options: ['int', 'double', 'boolean', 'char'],
       correctIndex: 1,
-      explanation: 'double stores floating-point decimal numbers, while int only holds whole numbers.',
+      explanation: 'double holds numbers with decimal points like 19.99, while int only holds whole numbers.',
     },
   },
   {
@@ -77,25 +97,39 @@ export const CURRICULUM_PART_1: LessonItem[] = [
     levelTitle: 'Java Foundations',
     order: 2,
     title: 'Operators & Conditions',
-    subtitle: 'Branch logic with if / else',
+    subtitle: 'Make decisions with if and else',
     xp: 60,
     estimatedMinutes: 10,
     mode: 'java',
     previewAppId: 'console',
-    conceptTitle: 'Decision Making with Operators & if/else',
+    conceptTitle: 'Choosing What Runs Next with if / else',
     conceptExplanation:
-      'Operators (+, -, *, /, %, >=, ==, &&) compute and compare values. Conditional statements (if / else if / else) let your backend choose different responses depending on the data.',
+      'Operators like ==, >=, <, and && let you compare values. An if / else block checks a rule: if the rule is true, one block runs; otherwise, the else block runs.',
     whyItMatters:
-      'Every REST endpoint validates rules—for example, checking whether an HTTP status is 200 OK or whether a user has enough balance before confirming an order.',
+      'Your backend uses if/else constantly—for example, checking if a password matches or if a web request succeeded.',
     analogy:
-      'An airport security gate checks two conditions: valid boarding pass AND matching ID. Only when both are true does the gate open.',
+      'Think of a door lock: IF you have the right key AND the door is unlocked, you walk in. ELSE you stay outside.',
+    codeWalkthrough: [
+      {
+        snippet: 'if (statusCode >= 200 && statusCode < 300)',
+        useLabel: 'Check two rules together',
+        whatItDoes: 'Uses && (AND) to make sure statusCode is from 200 up to 299.',
+        whyNeeded: 'If you only checked >= 200, error codes like 404 or 500 would wrongly count as success.',
+      },
+      {
+        snippet: 'else { System.out.println("Request Failed"); }',
+        useLabel: 'Backup plan',
+        whatItDoes: 'Runs only when the if check turns out false.',
+        whyNeeded: 'Gives users a clear message when something goes wrong instead of doing nothing.',
+      },
+    ],
     taskDescription:
-      'Given `int statusCode = 201;` and `boolean hasBody = true;`, write an if/else condition: if `statusCode >= 200 && statusCode < 300 && hasBody`, print `"Request Succeeded"`. Otherwise print `"Request Failed"`.',
+      'Using `statusCode` and `hasBody`, write an `if / else`: if `statusCode >= 200 && statusCode < 300 && hasBody`, print `"Request Succeeded"`. Otherwise print `"Request Failed"`.',
     expectedOutput: 'Request Succeeded',
     hints: [
-      'Combine conditions with the logical AND operator `&&`.',
+      'Join all three checks using `&&`.',
       'Write `if (statusCode >= 200 && statusCode < 300 && hasBody) { ... }`.',
-      'Inside the `else` block, call `System.out.println("Request Failed");`.',
+      'In `else`, write `System.out.println("Request Failed");`.',
     ],
     suggestedCommand: 'java Main.java',
     files: [
@@ -108,7 +142,7 @@ export const CURRICULUM_PART_1: LessonItem[] = [
         int statusCode = 201;
         boolean hasBody = true;
 
-        // TODO: Check if statusCode is between 200 and 299 AND hasBody is true
+        // TODO: Check if statusCode is 200..299 AND hasBody is true
         
     }
 }
@@ -125,10 +159,10 @@ export const CURRICULUM_PART_1: LessonItem[] = [
       },
     ],
     quiz: {
-      question: 'Which operator checks if two primitive integers are equal in Java?',
+      question: 'Which sign checks if two whole numbers are equal in Java?',
       options: ['=', '==', '===', 'equals'],
       correctIndex: 1,
-      explanation: 'Single = assigns a value, while == compares two primitive values for equality.',
+      explanation: 'A single = puts a value into a box. Double == compares two values to see if they match.',
     },
   },
   {
@@ -138,25 +172,39 @@ export const CURRICULUM_PART_1: LessonItem[] = [
     levelTitle: 'Java Foundations',
     order: 3,
     title: 'Loops & Arrays',
-    subtitle: 'Iterate over fixed-size collections',
+    subtitle: 'Work through lists of items quickly',
     xp: 70,
     estimatedMinutes: 10,
     mode: 'java',
     previewAppId: 'console',
-    conceptTitle: 'Arrays and for Loops',
+    conceptTitle: 'Arrays and Repeating Loops',
     conceptExplanation:
-      'An array stores multiple values of the same type in contiguous memory (`int[] scores = {90, 82, 95};`). A `for` loop repeats a block of code for each element.',
+      'An array holds many values of the same type together, like `int[] scores = {80, 92, 75, 88};`. A `for` loop walks through each item one by one so you do not repeat code.',
     whyItMatters:
-      'Backends constantly process batches of IDs, calculate totals across cart items, or scan records.',
+      'Backends loop through lists all the time—like adding up prices in a shopping cart or sending emails to every student.',
     analogy:
-      'An array is an egg carton with numbered slots (starting at index 0), and a loop is inspecting each egg one slot at a time.',
+      'An array is a row of numbered lockers, and a loop is a teacher checking each locker from first to last.',
+    codeWalkthrough: [
+      {
+        snippet: 'int[] scores = {80, 92, 75, 88};',
+        useLabel: 'Group of values',
+        whatItDoes: 'Creates a fixed list holding 4 whole numbers in one variable.',
+        whyNeeded: 'Instead of making score1, score2, score3, score4, one array keeps them tidy.',
+      },
+      {
+        snippet: 'for (int s : scores) { total += s; }',
+        useLabel: 'Visit every item',
+        whatItDoes: 'Picks each number `s` from `scores` and adds it to `total`.',
+        whyNeeded: 'Works automatically whether the list has 4 numbers or 4,000 numbers.',
+      },
+    ],
     taskDescription:
-      'Iterate through `int[] scores = {80, 92, 75, 88};` using a loop, calculate their sum, and print `"Total: 335"` and `"Average: 83"`.',
+      'Loop over `scores`, add every score into `total`, and print `"Total: 335"` and `"Average: 83"`.',
     expectedOutput: 'Total: 335\nAverage: 83',
     hints: [
-      'Initialize `int total = 0;` before the loop.',
-      'Use `for (int i = 0; i < scores.length; i++) { total += scores[i]; }` or an enhanced loop `for (int s : scores)`.',
-      'Divide `total / scores.length` for integer average (335 / 4 = 83).',
+      'Use `for (int s : scores) { total += s; }`.',
+      'Divide `total / scores.length` to get the average.',
+      'Print `"Total: " + total` and `"Average: " + (total / scores.length)`.',
     ],
     suggestedCommand: 'java Main.java',
     files: [
@@ -169,7 +217,7 @@ export const CURRICULUM_PART_1: LessonItem[] = [
         int[] scores = {80, 92, 75, 88};
         int total = 0;
 
-        // TODO: Sum all elements in scores using a loop
+        // TODO: Add every score to total using a loop
 
         // TODO: Print Total and Average
         
@@ -196,10 +244,10 @@ export const CURRICULUM_PART_1: LessonItem[] = [
       },
     ],
     quiz: {
-      question: 'What is the index of the last element in an array of length 4?',
+      question: 'If an array has 4 items, what number is the last slot?',
       options: ['4', '3', '1', '0'],
       correctIndex: 1,
-      explanation: 'Java arrays are zero-indexed, so valid indices for length 4 are 0, 1, 2, and 3.',
+      explanation: 'Java starts counting slots from 0 (0, 1, 2, 3), so the 4th item is at index 3.',
     },
   },
   {
@@ -209,25 +257,39 @@ export const CURRICULUM_PART_1: LessonItem[] = [
     levelTitle: 'Java Foundations',
     order: 4,
     title: 'Methods, Strings & User Input',
-    subtitle: 'Reusable functions and Scanner input',
+    subtitle: 'Clean user text and write reusable helpers',
     xp: 80,
     estimatedMinutes: 12,
     mode: 'java',
     previewAppId: 'console',
-    conceptTitle: 'Methods, String Normalization & Scanner',
+    conceptTitle: 'Reusable Methods & Text Cleaning',
     conceptExplanation:
-      'Methods group reusable logic with inputs (parameters) and a return value. Strings have built-in methods like `.trim()` and `.toLowerCase()`. `Scanner(System.in)` reads user input lines.',
+      'A method is a mini-machine you write once and call whenever you need it. String tools like `.trim()` remove extra spaces, and `.toLowerCase()` makes letters lowercase. `Scanner` reads text typed by a user.',
     whyItMatters:
-      'When a user registers with `"  Maya@Example.COM  "`, backend helper methods clean and normalize the email before saving it.',
+      'Users often type extra spaces or capital letters in email boxes (`"  Maya@Site.COM "`). Your backend cleans that text before saving it.',
     analogy:
-      'A method is like a coffee espresso machine: pass in beans and water (parameters), press brew, and it always returns a fresh shot (return value).',
+      'A method is like a blender: put fruit in (input), press start, and get a smoothie back (return value).',
+    codeWalkthrough: [
+      {
+        snippet: 'public static String normalizeEmail(String raw)',
+        useLabel: 'Reusable helper method',
+        whatItDoes: 'Takes a messy String called `raw` and promises to give back a clean `String`.',
+        whyNeeded: 'Lets you clean emails in one place instead of copying the same code everywhere.',
+      },
+      {
+        snippet: 'return raw.trim().toLowerCase();',
+        useLabel: 'Clean and return text',
+        whatItDoes: 'Removes spaces at both ends with `.trim()`, then changes all letters to lowercase.',
+        whyNeeded: 'Without cleaning, "Maya@Site.com" and "maya@site.com" would look like two different users.',
+      },
+    ],
     taskDescription:
-      'Complete `normalizeEmail(String raw)` so it trims whitespace and converts to lowercase. In `main`, read one line from `Scanner`, pass it to `normalizeEmail`, and print `"Normalized: " + result`.',
+      'Finish `normalizeEmail(String raw)` so it trims spaces and converts to lowercase. In `main`, pass `input` to `normalizeEmail` and print `"Normalized: " + clean`.',
     expectedOutput: 'Normalized: maya@javalab.dev',
     hints: [
-      'Inside `normalizeEmail`, return `raw.trim().toLowerCase();`.',
-      'Read input with `String input = scanner.nextLine();`.',
-      'Call `String clean = normalizeEmail(input);` and print `"Normalized: " + clean`.',
+      'Inside `normalizeEmail`, write `return raw.trim().toLowerCase();`.',
+      'In `main`, write `String clean = normalizeEmail(input);`.',
+      'Print `System.out.println("Normalized: " + clean);`.',
     ],
     suggestedCommand: 'java Main.java',
     files: [
@@ -239,7 +301,7 @@ export const CURRICULUM_PART_1: LessonItem[] = [
 
 public class Main {
     public static String normalizeEmail(String raw) {
-        // TODO: Trim spaces and convert to lowercase
+        // TODO: Remove extra spaces and make lowercase
         return "";
     }
 
@@ -272,15 +334,15 @@ public class Main {
       },
     ],
     quiz: {
-      question: 'Why should we compare two Strings in Java using .equals() instead of ==?',
+      question: 'Why do we use .equals() instead of == to compare two Strings in Java?',
       options: [
-        '== checks memory reference, .equals() compares characters',
-        '== only works on booleans',
-        '.equals() converts Strings to lowercase automatically',
-        'Java does not allow == on any variable',
+        '== checks if two boxes are the exact same object in memory; .equals() checks the actual letters',
+        '== only works on true/false values',
+        '.equals() automatically fixes spelling',
+        'Java does not allow == anywhere',
       ],
       correctIndex: 0,
-      explanation: '== compares object references in memory, whereas .equals() compares the actual text content.',
+      explanation: 'Always use `.equals()` for Strings so Java compares the actual text inside.',
     },
   },
 
@@ -292,25 +354,58 @@ public class Main {
     levelTitle: 'Object-Oriented Programming',
     order: 1,
     title: 'Classes, Objects & Constructors',
-    subtitle: 'Model domain entities in Java',
+    subtitle: 'Create custom data blueprints like Student',
     xp: 90,
     estimatedMinutes: 12,
     mode: 'java',
     previewAppId: 'console',
-    conceptTitle: 'Blueprints (Classes) and Instances (Objects)',
+    conceptTitle: 'Blueprints (Classes) and Real Items (Objects)',
     conceptExplanation:
-      'A class defines the fields and behavior of a concept (like `Student`). A constructor initializes a new object with `new Student(...)`, and `this.field` distinguishes the object field from the parameter.',
+      'A class is a blueprint that describes what data something has (like a Student having a name and major). A constructor runs when you create a new object with `new Student(...)` and fills in its starting values.',
     whyItMatters:
-      'Every Spring Boot JSON payload (`{"name": "Liam", "major": "CS"}`) is automatically deserialized into a Java class instance.',
+      'When your frontend sends student details to your Spring Boot backend, Java turns that data into a `Student` object automatically.',
     analogy:
-      'A class is an architectural house blueprint; each object created with `new` is an actual physical house built from that blueprint.',
+      'A class is a cookie cutter shape. Each object you make with `new` is a real cookie made from that shape.',
+    whySeparateClass: {
+      title: 'Why create a separate Student.java class instead of sending raw JSON?',
+      fastApiComparison:
+        'In Python FastAPI or JavaScript, you can return a plain dictionary like {"name": "Elena"} without making a class. Java is strict—it wants a blueprint class first.',
+      reasons: [
+        {
+          label: 'Catch spelling mistakes early',
+          detail: 'If you write student.getNaem(), Java stops you right away with a red error before the app runs.',
+        },
+        {
+          label: 'Exact shape for every record',
+          detail: 'Every Student is guaranteed to have a String name and String major—never random missing keys.',
+        },
+        {
+          label: 'Ready for Spring Boot & MySQL',
+          detail: 'Later, this exact same Student class turns straight into JSON responses and MySQL database rows.',
+        },
+      ],
+    },
+    codeWalkthrough: [
+      {
+        snippet: 'public Student(String name, String major)',
+        useLabel: 'Constructor setup',
+        whatItDoes: 'Runs automatically when someone writes `new Student("Elena", "Computer Science")`.',
+        whyNeeded: 'Makes sure every new Student starts with a real name and major instead of empty nulls.',
+      },
+      {
+        snippet: 'this.name = name;',
+        useLabel: 'Save into the object',
+        whatItDoes: '`this.name` means the field inside this Student object; `name` is the input passed in.',
+        whyNeeded: 'Without `this.`, Java gets confused because both names are called `name`.',
+      },
+    ],
     taskDescription:
-      'In `Student.java`, add fields `name` and `major`, a constructor `public Student(String name, String major)`, and `getSummary()` returning `name + " (" + major + ")"`. Create a Student in `Main.java` and print its summary.',
+      'In `Student.java`, add `private String name;` and `private String major;`, a constructor `public Student(String name, String major)`, and finish `getSummary()` to return `name + " (" + major + ")"`. In `Main.java`, create `"Elena"` studying `"Computer Science"` and print `getSummary()`.',
     expectedOutput: 'Elena (Computer Science)',
     hints: [
-      'In Student.java: `private String name;` and `private String major;`',
-      'Inside the constructor: `this.name = name; this.major = major;`',
-      'In Main.java: `Student s = new Student("Elena", "Computer Science"); System.out.println(s.getSummary());`',
+      'In Student.java add `private String name;` and `private String major;`.',
+      'In the constructor write `this.name = name; this.major = major;`.',
+      'In Main.java write `Student s = new Student("Elena", "Computer Science"); System.out.println(s.getSummary());`.',
     ],
     suggestedCommand: 'java Main.java',
     files: [
@@ -319,7 +414,7 @@ public class Main {
         name: 'Student.java',
         language: 'java',
         content: `public class Student {
-    // TODO: Add private String name and major fields
+    // TODO: Add private String name and private String major
 
     // TODO: Add constructor public Student(String name, String major)
 
@@ -353,15 +448,15 @@ public class Main {
       },
     ],
     quiz: {
-      question: 'What is the purpose of the `this` keyword inside a constructor?',
+      question: 'Why do we write `this.name = name;` inside a constructor?',
       options: [
-        'It stops the program',
-        'It refers to the current object instance being constructed',
-        'It makes a field static',
-        'It deletes previous objects',
+        'It ends the program',
+        'It tells Java to save the input into this object’s own field',
+        'It prints the name on screen',
+        'It deletes old students',
       ],
       correctIndex: 1,
-      explanation: '`this.name = name` assigns the constructor parameter `name` into the current object field `name`.',
+      explanation: '`this.name` points to the object field so it does not clash with the parameter name.',
     },
   },
   {
@@ -371,25 +466,39 @@ public class Main {
     levelTitle: 'Object-Oriented Programming',
     order: 2,
     title: 'Encapsulation & Inheritance',
-    subtitle: 'Protect state and share behavior',
+    subtitle: 'Protect fields and share code between classes',
     xp: 100,
     estimatedMinutes: 14,
     mode: 'java',
     previewAppId: 'console',
-    conceptTitle: 'Private Fields, Getters/Setters & extends',
+    conceptTitle: 'Private Fields (Encapsulation) & Sharing (Inheritance)',
     conceptExplanation:
-      'Encapsulation hides internal fields with `private` and exposes validated getters/setters. Inheritance (`extends`) lets a child class reuse fields and methods from a parent class.',
+      'Encapsulation marks fields `private` so outside code must go through safe getter and setter methods. Inheritance (`extends`) lets a child class reuse everything from a parent class.',
     whyItMatters:
-      'Spring Boot models use getters/setters for JSON serialization, and domain models share common fields (like `id` and `createdAt`) via base classes.',
+      'Spring Boot uses getters and setters to read your objects into JSON, and setters let you block bad values like blank emails.',
     analogy:
-      'A car dashboard encapsulates the engine: you press the accelerator pedal (public setter) rather than manually injecting fuel into cylinders.',
+      'Your car hides engine wires under the hood (private) and gives you a safe steering wheel and pedal (public methods).',
+    codeWalkthrough: [
+      {
+        snippet: 'private String email;',
+        useLabel: 'Hide sensitive fields',
+        whatItDoes: 'Stops outside files from changing `email` directly.',
+        whyNeeded: 'Forces everyone to use `setEmail(...)` where you can check if the email is valid.',
+      },
+      {
+        snippet: 'public class AdminUser extends User',
+        useLabel: 'Reuse parent features',
+        whatItDoes: 'Gives `AdminUser` all fields and methods from `User` automatically.',
+        whyNeeded: 'Saves you from rewriting `email`, `getEmail`, and `setEmail` all over again.',
+      },
+    ],
     taskDescription:
-      'In `User.java`, protect `email` with a getter/setter that rejects blank emails. In `AdminUser.java`, extend `User` and add `role = "ADMIN"`. Print `"elena@javalab.dev | ADMIN"` from `Main.java`.',
+      'In `User.java`, update `setEmail` so it only saves `email` when it is not null and not blank. In `AdminUser.java`, make it `extends User`. In `Main.java`, set email to `"elena@javalab.dev"` and print `"elena@javalab.dev | ADMIN"`.',
     expectedOutput: 'elena@javalab.dev | ADMIN',
     hints: [
-      'In `setEmail(String email)`, only assign `this.email = email;` if `email != null && !email.isBlank()`.',
-      'In `AdminUser.java`, declare `public class AdminUser extends User`.',
-      'In `Main.java`, instantiate `AdminUser`, call `setEmail("elena@javalab.dev")`, and print `admin.getEmail() + " | " + admin.getRole()`.',
+      'In `setEmail`: `if (email != null && !email.isBlank()) { this.email = email; }`',
+      'In `AdminUser.java`: `public class AdminUser extends User`',
+      'In `Main.java`: `admin.setEmail("elena@javalab.dev"); System.out.println(admin.getEmail() + " | " + admin.getRole());`',
     ],
     suggestedCommand: 'java Main.java',
     files: [
@@ -449,10 +558,10 @@ public class AdminUser {
       },
     ],
     quiz: {
-      question: 'Which keyword makes a Java class inherit from another class?',
+      question: 'Which word makes one class inherit fields and methods from another class?',
       options: ['implements', 'extends', 'inherits', 'super'],
       correctIndex: 1,
-      explanation: '`extends` inherits from a parent class; `implements` is used for interfaces.',
+      explanation: 'Use `extends` to inherit from a parent class, and `implements` for an interface.',
     },
   },
   {
@@ -462,24 +571,38 @@ public class AdminUser {
     levelTitle: 'Object-Oriented Programming',
     order: 3,
     title: 'Polymorphism, Abstraction & Interfaces',
-    subtitle: 'Design flexible backend contracts',
+    subtitle: 'Write clean contracts so parts can be swapped',
     xp: 110,
     estimatedMinutes: 14,
     mode: 'java',
     previewAppId: 'console',
-    conceptTitle: 'Programming to an Interface',
+    conceptTitle: 'Using Interfaces to Keep Code Flexible',
     conceptExplanation:
-      'An `interface` defines a contract of methods without implementation. Different classes can implement that interface in their own way (polymorphism), allowing your service code to swap implementations effortlessly.',
+      'An `interface` lists the actions a class must have, without writing the actual code yet. Any class that `implements` that interface guarantees those methods exist.',
     whyItMatters:
-      'Spring Boot Dependency Injection is built entirely on interfaces! For example, `StudentRepository extends JpaRepository` lets Spring swap an in-memory store for MySQL without changing your Controller.',
+      'Spring Boot uses interfaces everywhere! For instance, `JpaRepository` is an interface—Spring builds the database code for you behind the scenes.',
     analogy:
-      'A standard USB-C port is an interface: whether you plug in a charger, SSD, or monitor, the laptop interacts through the same contract.',
+      'A wall power socket is an interface: whether you plug in a phone charger or a lamp, both follow the exact same plug shape.',
+    codeWalkthrough: [
+      {
+        snippet: 'public interface PaymentProcessor',
+        useLabel: 'Shared rulebook',
+        whatItDoes: 'Promises that every payment class will have a `process(double amount)` method.',
+        whyNeeded: 'Lets you switch from Stripe to PayPal later without breaking the rest of your app.',
+      },
+      {
+        snippet: 'public class StripeProcessor implements PaymentProcessor',
+        useLabel: 'Follow the rulebook',
+        whatItDoes: 'Connects `StripeProcessor` to `PaymentProcessor` and fills in the real method.',
+        whyNeeded: 'Java checks that you did not forget any required methods.',
+      },
+    ],
     taskDescription:
-      'Implement `PaymentProcessor` in `StripeProcessor.java` so `process(double amount)` returns `"Charged $" + amount + " via Stripe"`. Call it through the `PaymentProcessor` type in `Main.java`.',
+      'Make `StripeProcessor` implement `PaymentProcessor` and return `"Charged $" + amount + " via Stripe"` from `process(double amount)`. In `Main.java`, create it and print `processor.process(49.5)`.',
     expectedOutput: 'Charged $49.5 via Stripe',
     hints: [
-      'In `StripeProcessor.java`, write `public class StripeProcessor implements PaymentProcessor`.',
-      'Implement `public String process(double amount) { return "Charged $" + amount + " via Stripe"; }`.',
+      'Write `public class StripeProcessor implements PaymentProcessor`.',
+      'Inside it add `public String process(double amount) { return "Charged $" + amount + " via Stripe"; }`.',
       'In `Main.java`, write `PaymentProcessor processor = new StripeProcessor(); System.out.println(processor.process(49.5));`.',
     ],
     suggestedCommand: 'java Main.java',
@@ -526,15 +649,15 @@ public class StripeProcessor {
       },
     ],
     quiz: {
-      question: 'Why does Spring Boot encourage injecting interfaces like NotificationService?',
+      question: 'Why does Spring Boot encourage interfaces like JpaRepository or NotificationService?',
       options: [
-        'Interfaces run faster than classes',
-        'You can swap real email senders for test doubles without rewriting controllers',
-        'Java forbids calling methods on concrete classes',
-        'Interfaces automatically create SQL tables',
+        'Interfaces make the CPU run twice as fast',
+        'You can swap real services for test or alternate versions without rewriting your controller',
+        'Java bans calling methods on normal classes',
+        'Interfaces automatically create HTML pages',
       ],
       correctIndex: 1,
-      explanation: 'Programming to interfaces decouples callers from concrete implementations, making testing and swapping providers clean.',
+      explanation: 'Interfaces keep your code loosely connected so changing implementations is simple.',
     },
   },
 
@@ -546,25 +669,39 @@ public class StripeProcessor {
     levelTitle: 'Intermediate Java',
     order: 1,
     title: 'Collections: ArrayList, HashMap & HashSet',
-    subtitle: 'In-memory data structures for APIs',
+    subtitle: 'Store growing lists, fast lookups, and unique items',
     xp: 110,
     estimatedMinutes: 14,
     mode: 'java',
     previewAppId: 'console',
-    conceptTitle: 'Dynamic Lists, Key-Value Maps & Unique Sets',
+    conceptTitle: 'Choosing the Right Collection',
     conceptExplanation:
-      '`ArrayList<T>` grows dynamically as items are added. `HashMap<K, V>` looks up values by key in O(1) time. `HashSet<T>` automatically deduplicates items.',
+      '`ArrayList` is a list that grows as you add items. `HashMap` saves key-and-value pairs so you can look something up instantly by key. `HashSet` keeps only unique items and skips duplicates.',
     whyItMatters:
-      'Before connecting a database, REST APIs store entities in `ArrayList` or `HashMap<Long, Student>` and deduplicate tags with `HashSet`.',
+      'Before adding a database, your backend stores items in `ArrayList` or looks up users by ID in a `HashMap`.',
     analogy:
-      'ArrayList is a numbered waiting line, HashMap is a coat-check ticket counter (give ticket ID, get your coat instantly), and HashSet is a guest list that rejects duplicate names.',
+      'ArrayList is a shopping list, HashMap is a phone book (look up name to get number), and HashSet is a VIP list that never writes the same name twice.',
+    codeWalkthrough: [
+      {
+        snippet: 'Map<String, Integer> stock = new HashMap<>();',
+        useLabel: 'Fast key lookup',
+        whatItDoes: 'Maps a product name (String) to its quantity (Integer).',
+        whyNeeded: 'Finding `"Keyboard"` in a HashMap is instant even with a million products.',
+      },
+      {
+        snippet: 'Set<String> tags = new HashSet<>();',
+        useLabel: 'No duplicates allowed',
+        whatItDoes: 'Stores unique words—adding `"java"` twice keeps only one `"java"`.',
+        whyNeeded: 'Great for categories, tags, or unique email lists.',
+      },
+    ],
     taskDescription:
-      'Create a `HashMap<String, Integer>` named `stock`, put `"Keyboard" -> 12` and `"Mouse" -> 25`, and a `HashSet<String>` of unique tags (`"java"`, `"spring"`, `"java"`). Print `"Keyboard stock: 12"` and `"Unique tags: 2"`.',
+      'Make a `HashMap<String, Integer> stock` with `"Keyboard" -> 12` and `"Mouse" -> 25`, plus a `HashSet<String> tags` with `"java"`, `"spring"`, `"java"`. Print `"Keyboard stock: 12"` and `"Unique tags: 2"`.',
     expectedOutput: 'Keyboard stock: 12\nUnique tags: 2',
     hints: [
-      'Use `Map<String, Integer> stock = new HashMap<>();` and `stock.put("Keyboard", 12);`.',
-      'Use `Set<String> tags = new HashSet<>();` and call `tags.add(...)` three times.',
-      'Print `"Keyboard stock: " + stock.get("Keyboard")` and `"Unique tags: " + tags.size()`.',
+      'Add items with `stock.put("Keyboard", 12);`.',
+      'Add tags with `tags.add("java");`.',
+      'Print `stock.get("Keyboard")` and `tags.size()`.',
     ],
     suggestedCommand: 'java Main.java',
     files: [
@@ -605,10 +742,10 @@ public class Main {
       },
     ],
     quiz: {
-      question: 'Which collection guarantees there will never be duplicate entries?',
+      question: 'Which Java collection automatically removes duplicate items?',
       options: ['ArrayList', 'HashMap values', 'HashSet', 'LinkedList'],
       correctIndex: 2,
-      explanation: 'HashSet enforces uniqueness and ignores duplicate additions.',
+      explanation: 'HashSet stores only unique items and ignores duplicates.',
     },
   },
   {
@@ -618,25 +755,39 @@ public class Main {
     levelTitle: 'Intermediate Java',
     order: 2,
     title: 'Exception Handling & File I/O',
-    subtitle: 'Graceful error recovery and persistence',
+    subtitle: 'Handle errors safely and save files',
     xp: 120,
     estimatedMinutes: 14,
     mode: 'java',
     previewAppId: 'console',
-    conceptTitle: 'try / catch / throw and Safe File Access',
+    conceptTitle: 'Catching Errors Without Crashing',
     conceptExplanation:
-      'Exceptions signal unexpected errors at runtime. `try/catch` lets you recover cleanly instead of crashing the server, while `throw new IllegalArgumentException(...)` rejects invalid input.',
+      'When something goes wrong (like dividing by zero), Java throws an exception. Wrapping risky code in `try { ... } catch (Exception e) { ... }` lets you catch the problem nicely instead of crashing your server.',
     whyItMatters:
-      'When a client requests `/students/999` that does not exist, throwing a domain exception lets Spring Boot return HTTP 404 instead of crashing.',
+      'If a user requests a missing ID, catching the error lets your API send a clean 404 message instead of shutting down.',
     analogy:
-      'A `try/catch` block is a safety net beneath a trapeze: if a step slips, you catch it cleanly and guide the user rather than shutting down the circus.',
+      'A `try/catch` block is like a safety net under a tightrope walker—if someone slips, the net catches them safely.',
+    codeWalkthrough: [
+      {
+        snippet: 'throw new IllegalArgumentException("Cannot divide by zero");',
+        useLabel: 'Stop bad inputs early',
+        whatItDoes: 'Raises a clear error message when someone passes `b == 0`.',
+        whyNeeded: 'Gives the caller a helpful reason instead of a sudden math crash.',
+      },
+      {
+        snippet: 'Files.writeString(Path.of("status.txt"), "OK");',
+        useLabel: 'Save text to a file',
+        whatItDoes: 'Writes `"OK"` into a file named `status.txt`.',
+        whyNeeded: 'Lets programs save logs or settings so they stay saved after closing.',
+      },
+    ],
     taskDescription:
-      'Inside `divide(int a, int b)`, throw `IllegalArgumentException("Cannot divide by zero")` if `b == 0`. In `main`, wrap `divide(10, 0)` in `try/catch`, print `"Caught: " + e.getMessage()`, and write `"OK"` to `Files.writeString(Path.of("status.txt"), "OK")` then read it back.',
+      'In `divide(a, b)`, throw `IllegalArgumentException("Cannot divide by zero")` if `b == 0`. In `main`, wrap `divide(10, 0)` in `try/catch`, print `"Caught: " + e.getMessage()`, then write `"OK"` to `status.txt`, read it back, and print `"File status: " + content`.',
     expectedOutput: 'Caught: Cannot divide by zero\nFile status: OK',
     hints: [
       'Check `if (b == 0) { throw new IllegalArgumentException("Cannot divide by zero"); }`.',
-      'In `catch (Exception e)`, print `"Caught: " + e.getMessage()`.',
-      'Use `Files.writeString(Path.of("status.txt"), "OK");` and `String content = Files.readString(Path.of("status.txt"));`.',
+      'In `catch (Exception e)` print `"Caught: " + e.getMessage()`.',
+      'Use `Files.writeString(Path.of("status.txt"), "OK");` and `Files.readString(Path.of("status.txt"))`.',
     ],
     suggestedCommand: 'java Main.java',
     files: [
@@ -653,9 +804,9 @@ public class Main {
     }
 
     public static void main(String[] args) {
-        // TODO: Catch exception from divide(10, 0) and print "Caught: " + e.getMessage()
+        // TODO: Catch error from divide(10, 0) and print "Caught: " + e.getMessage()
 
-        // TODO: Write "OK" to status.txt and read it back
+        // TODO: Write "OK" to status.txt, read it back, and print "File status: " + content
         
     }
 }
@@ -680,10 +831,10 @@ public class Main {
       },
     ],
     quiz: {
-      question: 'Which block always runs whether an exception was thrown or not?',
+      question: 'Which block runs every time, whether an error happened or not?',
       options: ['catch', 'throw', 'finally', 'else'],
       correctIndex: 2,
-      explanation: 'A `finally` block executes after `try` and `catch` regardless of whether an exception occurred.',
+      explanation: 'The `finally` block always runs at the end of try/catch.',
     },
   },
   {
@@ -693,25 +844,38 @@ public class Main {
     levelTitle: 'Intermediate Java',
     order: 3,
     title: 'Generics, Lambdas & Streams',
-    subtitle: 'Modern functional data pipelines',
+    subtitle: 'Filter and sort lists in one clean chain',
     xp: 130,
     estimatedMinutes: 15,
     mode: 'java',
     previewAppId: 'console',
-    conceptTitle: 'Declarative Data Filtering with Streams',
+    conceptTitle: 'Filtering Lists with Lambdas & Streams',
     conceptExplanation:
-      'Generics (`List<String>`) keep collections type-safe. Lambda expressions (`n -> n > 10`) pass concise functions inline. Java Streams let you `.filter()`, `.map()`, and `.collect()` data in clean pipelines.',
+      'Generics (`List<Integer>`) make sure a list holds only one type. A lambda (`p -> p >= 20`) is a tiny one-line rule. Streams let you `.filter()`, `.sorted()`, and `.collect()` a list cleanly without messy loops.',
     whyItMatters:
-      'In Spring Boot services, you frequently transform database entities into response DTOs using `.stream().filter(...).map(...).collect(Collectors.toList())`.',
+      'In Spring Boot APIs, Streams make searching, sorting, and converting database results super short and readable.',
     analogy:
-      'A Stream is a factory assembly line: raw parts enter, one station filters out defects, the next polishes them, and the final box collects the finished goods.',
+      'A Stream is like a conveyor belt: items move past a filter gate, get lined up in order, and drop into a new box at the end.',
+    codeWalkthrough: [
+      {
+        snippet: '.filter(p -> p >= 20)',
+        useLabel: 'Keep matching items',
+        whatItDoes: 'Keeps only prices that are 20 or higher and drops smaller ones.',
+        whyNeeded: 'Replaces a multi-line `if` inside a `for` loop with one clear rule.',
+      },
+      {
+        snippet: '.sorted().collect(Collectors.toList())',
+        useLabel: 'Sort & save to a new list',
+        whatItDoes: 'Puts remaining numbers in order from smallest to largest and puts them in a List.',
+        whyNeeded: 'Streams do not change your original list—`collect` builds your final answer.',
+      },
+    ],
     taskDescription:
-      'Given `List<Integer> prices = Arrays.asList(12, 45, 8, 60, 25);`, use `.stream()` to keep prices `>= 20`, double each price? No—keep prices `>= 20`, sort them ascending, and collect into a list. Print `"Filtered: " + result`.',
+      'Use `prices.stream()` to keep numbers `>= 20`, sort them ascending, and collect into `result`.',
     expectedOutput: 'Filtered: [25, 45, 60]',
     hints: [
       'Start with `prices.stream()`.',
       'Chain `.filter(p -> p >= 20).sorted().collect(Collectors.toList())`.',
-      'Print `"Filtered: " + result`.',
     ],
     suggestedCommand: 'java Main.java',
     files: [
@@ -745,10 +909,10 @@ public class Main {
       },
     ],
     quiz: {
-      question: 'Which Stream operation transforms each element into a new value (like Entity to DTO)?',
+      question: 'Which Stream step changes each item into something new?',
       options: ['.filter()', '.map()', '.count()', '.anyMatch()'],
       correctIndex: 1,
-      explanation: '.map() applies a transformation function to every element in the stream.',
+      explanation: '.map() transforms every item in the stream into a new value.',
     },
   },
 ];

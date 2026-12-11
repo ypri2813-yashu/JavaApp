@@ -45,6 +45,13 @@ export interface QuizQuestion {
   explanation: string;
 }
 
+export interface CodeHighlightItem {
+  snippet: string;
+  useLabel: string;
+  whatItDoes: string;
+  whyNeeded: string;
+}
+
 export interface LessonItem {
   id: string;
   levelId: SidebarCategory;
@@ -70,6 +77,12 @@ export interface LessonItem {
   conceptExplanation: string;
   whyItMatters: string;
   analogy: string;
+  whySeparateClass?: {
+    title: string;
+    fastApiComparison: string;
+    reasons: { label: string; detail: string }[];
+  };
+  codeWalkthrough: CodeHighlightItem[];
   taskDescription: string;
   expectedOutput: string;
   hints: string[];
@@ -95,6 +108,7 @@ export interface ProjectItem {
     | 'ecommerce'
     | 'library';
   description: string;
+  codeWalkthrough?: CodeHighlightItem[];
   endpointsRequired: {
     method: 'GET' | 'POST' | 'PUT' | 'DELETE';
     path: string;

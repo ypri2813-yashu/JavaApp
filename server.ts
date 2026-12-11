@@ -58,6 +58,53 @@ function persistFilesToDisk(sessionId: string, itemId: string, files: ProjectFil
   }
 }
 
+function inferFileLanguage(fileName: string): ProjectFile['language'] {
+  if (fileName.endsWith('.xml')) return 'xml';
+  if (fileName.endsWith('.properties')) return 'properties';
+  if (fileName.endsWith('.sql')) return 'sql';
+  if (fileName.endsWith('.json')) return 'json';
+  return 'java';
+}
+
+const META_FILENAME = '.javalab-meta.json';
+
+function readDeletedSet(dir: string): Set<string> {
+  try {
+    const metaPath = path.join(dir, META_FILENAME);
+    if (!fs.existsSync(metaPath)) return new Set();
+    const parsed = JSON.parse(fs.readFileSync(metaPath, 'utf8'));
+    if (Array.isArray(parsed?.deleted)) {
+      return new Set(parsed.deleted.filter((x: unknown) => typeof x === 'string'));
+    }
+  } catch {
+    // ignore corrupt meta
+  }
+  return new Set();
+}
+
+function writeDeletedSet(dir: string, deleted: Set<string>) {
+  fs.mkdirSync(dir, { recursive: true });
+  fs.writeFileSync(
+    path.join(dir, META_FILENAME),
+    JSON.stringify({ deleted: [...deleted] }, null, 2),
+    'utf8'
+  );
+}
+
+function listAllFilesRecursively(baseDir: string, currentDir: string): string[] {
+  const results: string[] = [];
+  for (const entry of fs.readdirSync(currentDir, { withFileTypes: true })) {
+    if (entry.name === META_FILENAME) continue;
+    const full = path.join(currentDir, entry.name);
+    if (entry.isDirectory()) {
+      results.push(...listAllFilesRecursively(baseDir, full));
+    } else if (entry.isFile()) {
+      results.push(path.relative(baseDir, full).replace(/\\/g, '/'));
+    }
+  }
+  return results;
+}
+
 function loadSavedFilesFromDisk(
   sessionId: string,
   itemId: string,
@@ -66,24 +113,50 @@ function loadSavedFilesFromDisk(
   const dir = resolveWorkspaceDir(sessionId, itemId);
   if (!fs.existsSync(dir)) return starterFiles;
 
-  return starterFiles.map((sf) => {
+  const deletedSet = readDeletedSet(dir);
+  const merged: ProjectFile[] = [];
+
+  for (const sf of starterFiles) {
+    if (deletedSet.has(sf.path)) continue;
     try {
       const abs = resolveWorkspaceFile(dir, sf.path);
       if (fs.existsSync(abs)) {
-        return { ...sf, content: fs.readFileSync(abs, 'utf8') };
+        merged.push({ ...sf, content: fs.readFileSync(abs, 'utf8') });
+        continue;
       }
     } catch {
       // ignore invalid path and fall back to starter file
     }
-    return sf;
-  });
+    merged.push(sf);
+  }
+
+  // Also include any dynamic files created by the user
+  const starterPaths = new Set(starterFiles.map((sf) => sf.path));
+  const diskRelPaths = listAllFilesRecursively(dir, dir);
+  for (const relPath of diskRelPaths) {
+    if (starterPaths.has(relPath)) continue;
+    try {
+      const abs = resolveWorkspaceFile(dir, relPath);
+      const name = path.basename(relPath);
+      merged.push({
+        path: relPath,
+        name,
+        language: inferFileLanguage(name),
+        content: fs.readFileSync(abs, 'utf8'),
+      });
+    } catch {
+      // ignore unreadable/invalid file
+    }
+  }
+
+  return merged;
 }
 
 async function createServer() {
   const app = express();
   app.use(express.json({ limit: '2mb' }));
 
-  // Load workspace files (persisted overrides merged over starter files)
+  // Load workspace files (persisted overrides + user-created files merged with starter files)
   app.post('/api/workspace/load', (req, res) => {
     try {
       const sessionId = sanitizeId(req.body?.sessionId, 'local');
@@ -105,9 +178,65 @@ async function createServer() {
       const itemId = sanitizeId(req.body?.itemId, 'lesson');
       const files = Array.isArray(req.body?.files) ? (req.body.files as ProjectFile[]) : [];
       persistFilesToDisk(sessionId, itemId, files);
+      const dir = resolveWorkspaceDir(sessionId, itemId);
+      const deletedSet = readDeletedSet(dir);
+      let metaChanged = false;
+      for (const f of files) {
+        if (f?.path && deletedSet.has(f.path)) {
+          deletedSet.delete(f.path);
+          metaChanged = true;
+        }
+      }
+      if (metaChanged) writeDeletedSet(dir, deletedSet);
       res.json({ ok: true, savedAt: new Date().toISOString() });
     } catch (err) {
       res.status(400).json({ ok: false, error: err instanceof Error ? err.message : 'Save failed' });
+    }
+  });
+
+  // Delete a file in workspace
+  app.post('/api/workspace/delete-file', (req, res) => {
+    try {
+      const sessionId = sanitizeId(req.body?.sessionId, 'local');
+      const itemId = sanitizeId(req.body?.itemId, 'lesson');
+      const filePath = typeof req.body?.filePath === 'string' ? req.body.filePath : '';
+      if (!filePath) return res.status(400).json({ ok: false, error: 'Missing filePath' });
+      const dir = resolveWorkspaceDir(sessionId, itemId);
+      const abs = resolveWorkspaceFile(dir, filePath);
+      if (fs.existsSync(abs)) {
+        fs.unlinkSync(abs);
+      }
+      const deletedSet = readDeletedSet(dir);
+      deletedSet.add(filePath);
+      writeDeletedSet(dir, deletedSet);
+      res.json({ ok: true });
+    } catch (err) {
+      res.status(400).json({ ok: false, error: err instanceof Error ? err.message : 'Delete failed' });
+    }
+  });
+
+  // Rename a file in workspace
+  app.post('/api/workspace/rename-file', (req, res) => {
+    try {
+      const sessionId = sanitizeId(req.body?.sessionId, 'local');
+      const itemId = sanitizeId(req.body?.itemId, 'lesson');
+      const oldPath = typeof req.body?.oldPath === 'string' ? req.body.oldPath : '';
+      const newPath = typeof req.body?.newPath === 'string' ? req.body.newPath : '';
+      if (!oldPath || !newPath) return res.status(400).json({ ok: false, error: 'Missing paths' });
+      const dir = resolveWorkspaceDir(sessionId, itemId);
+      const absOld = resolveWorkspaceFile(dir, oldPath);
+      const absNew = resolveWorkspaceFile(dir, newPath);
+      if (fs.existsSync(absOld)) {
+        fs.mkdirSync(path.dirname(absNew), { recursive: true });
+        fs.renameSync(absOld, absNew);
+      }
+      const deletedSet = readDeletedSet(dir);
+      deletedSet.add(oldPath);
+      deletedSet.delete(newPath);
+      writeDeletedSet(dir, deletedSet);
+      res.json({ ok: true });
+    } catch (err) {
+      res.status(400).json({ ok: false, error: err instanceof Error ? err.message : 'Rename failed' });
     }
   });
 
@@ -268,7 +397,15 @@ async function createServer() {
         return res.json({ ok: true, kind: 'stdout', output: `/workspace/${itemId}` });
       }
 
-      if (commandRaw === 'ls' || commandRaw === 'ls -la') {
+      if (commandRaw === 'whoami') {
+        return res.json({ ok: true, kind: 'stdout', output: 'javalab' });
+      }
+
+      if (commandRaw.startsWith('echo ')) {
+        return res.json({ ok: true, kind: 'stdout', output: commandRaw.slice(5).replace(/^['"]|['"]$/g, '') });
+      }
+
+      if (commandRaw === 'ls' || commandRaw === 'ls -la' || commandRaw === 'ls -l' || commandRaw === 'dir') {
         const list = files.map((f) => `${f.readOnly ? 'r--' : 'rw-'}  ${f.path}`).join('\n');
         return res.json({ ok: true, kind: 'stdout', output: list || '(empty workspace)' });
       }
@@ -282,7 +419,7 @@ async function createServer() {
         return res.json({ ok: true, kind: 'stdout', output: found.content });
       }
 
-      if (commandRaw.startsWith('javac ')) {
+      if (commandRaw === 'javac' || commandRaw.startsWith('javac ')) {
         const { diagnostics, stderr } = validateJavaSyntax(files);
         if (diagnostics.length > 0) {
           return res.json({ ok: false, kind: 'stderr', output: stderr, diagnostics });
@@ -295,7 +432,7 @@ async function createServer() {
         });
       }
 
-      if (commandRaw.startsWith('java ')) {
+      if (commandRaw === 'java' || commandRaw.startsWith('java ')) {
         const result = runStandaloneJava(files, stdin);
         return res.json({
           ok: result.success,
@@ -306,7 +443,11 @@ async function createServer() {
         });
       }
 
-      if (commandRaw === 'mvn spring-boot:run' || commandRaw === './mvnw spring-boot:run') {
+      if (
+        commandRaw === 'mvn spring-boot:run' ||
+        commandRaw === 'mvn clean spring-boot:run' ||
+        commandRaw === './mvnw spring-boot:run'
+      ) {
         const result = startSpringBootServer(workspaceKey, files);
         return res.json({
           ok: result.success,
@@ -319,7 +460,7 @@ async function createServer() {
         });
       }
 
-      if (commandRaw === 'mvn spring-boot:stop') {
+      if (commandRaw === 'mvn spring-boot:stop' || commandRaw === './mvnw spring-boot:stop') {
         const stopped = stopSpringBootServer(workspaceKey);
         return res.json({
           ok: true,
@@ -331,7 +472,7 @@ async function createServer() {
         });
       }
 
-      if (commandRaw === 'mvn test' || commandRaw === './mvnw test') {
+      if (commandRaw === 'mvn test' || commandRaw === 'mvn clean test' || commandRaw === './mvnw test') {
         const result = runTestSuite(workspaceKey, mode, files, testCases);
         return res.json({
           ok: result.success,

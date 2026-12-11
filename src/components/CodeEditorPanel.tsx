@@ -1,4 +1,4 @@
-import React, { useEffect, useRef } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import Editor, { loader } from '@monaco-editor/react';
 import * as monaco from 'monaco-editor';
 import editorWorker from 'monaco-editor/editor/editor.worker?worker';
@@ -10,10 +10,21 @@ import {
   RotateCcw,
   Lock,
   FileCode2,
+  FolderTree,
+  FolderOpen,
+  Folder,
+  FilePlus,
+  Pencil,
+  Trash2,
+  Check,
+  X,
+  ChevronRight,
+  ChevronDown,
+  Database,
+  FileText,
 } from 'lucide-react';
 import type { DiagnosticItem, ProjectFile, ThemeMode } from '../types/ide';
 
-// Configure Monaco locally with zero external CDN requests
 if (typeof window !== 'undefined') {
   (window as unknown as { MonacoEnvironment: unknown }).MonacoEnvironment = {
     getWorker() {
@@ -44,8 +55,9 @@ function registerMonacoEnhancements() {
       'editor.foreground': '#172B4D',
       'editorLineNumber.foreground': '#94A3B8',
       'editorLineNumber.activeForeground': '#2563EB',
-      'editor.lineHighlightBackground': '#F5F8FC',
-      'editor.selectionBackground': '#DBEAFE',
+      'editor.lineHighlightBackground': '#F1F5FD',
+      'editor.lineHighlightBorder': '#E2E8F0',
+      'editor.selectionBackground': '#BFDBFE',
       'editorCursor.foreground': '#2563EB',
     },
   });
@@ -66,12 +78,12 @@ function registerMonacoEnhancements() {
       'editorLineNumber.foreground': '#475569',
       'editorLineNumber.activeForeground': '#38BDF8',
       'editor.lineHighlightBackground': '#172033',
+      'editor.lineHighlightBorder': '#273449',
       'editor.selectionBackground': '#1E3A5F',
       'editorCursor.foreground': '#38BDF8',
     },
   });
 
-  // Register Java & Spring Boot code completion items
   monaco.languages.registerCompletionItemProvider('java', {
     provideCompletionItems: (model, position) => {
       const word = model.getWordUntilPosition(position);
@@ -100,7 +112,8 @@ function registerMonacoEnhancements() {
         {
           label: '@GetMapping',
           kind: monaco.languages.CompletionItemKind.Snippet,
-          insertText: '@GetMapping("${1:/path}")\npublic ${2:ResponseEntity<?>} ${3:handleGet}() {\n\t${4}\n}',
+          insertText:
+            '@GetMapping("${1:/path}")\npublic ${2:ResponseEntity<?>} ${3:handleGet}() {\n\t${4}\n}',
           insertTextRules: monaco.languages.CompletionItemInsertTextRule.InsertAsSnippet,
           documentation: 'Spring HTTP GET endpoint handler',
           range,
@@ -108,7 +121,8 @@ function registerMonacoEnhancements() {
         {
           label: '@PostMapping',
           kind: monaco.languages.CompletionItemKind.Snippet,
-          insertText: '@PostMapping("${1}")\npublic ${2:Student} ${3:create}(@RequestBody ${2:Student} ${4:body}) {\n\t${5}\n}',
+          insertText:
+            '@PostMapping("${1}")\npublic ${2:Student} ${3:create}(@RequestBody ${2:Student} ${4:body}) {\n\t${5}\n}',
           insertTextRules: monaco.languages.CompletionItemInsertTextRule.InsertAsSnippet,
           documentation: 'Spring HTTP POST endpoint handler',
           range,
@@ -116,7 +130,8 @@ function registerMonacoEnhancements() {
         {
           label: '@PutMapping',
           kind: monaco.languages.CompletionItemKind.Snippet,
-          insertText: '@PutMapping("/{id}")\npublic ${1:ResponseEntity<?>} ${2:update}(@PathVariable Long id, @RequestBody ${3:Object} body) {\n\t${4}\n}',
+          insertText:
+            '@PutMapping("/{id}")\npublic ${1:ResponseEntity<?>} ${2:update}(@PathVariable Long id, @RequestBody ${3:Object} body) {\n\t${4}\n}',
           insertTextRules: monaco.languages.CompletionItemInsertTextRule.InsertAsSnippet,
           documentation: 'Spring HTTP PUT endpoint handler',
           range,
@@ -133,21 +148,21 @@ function registerMonacoEnhancements() {
           label: '@RequestBody',
           kind: monaco.languages.CompletionItemKind.Keyword,
           insertText: '@RequestBody ',
-          documentation: 'Deserializes HTTP JSON body into Java object',
+          documentation: 'Reads JSON body into a Java object',
           range,
         },
         {
           label: '@PathVariable',
           kind: monaco.languages.CompletionItemKind.Keyword,
           insertText: '@PathVariable ',
-          documentation: 'Binds URI template variable',
+          documentation: 'Reads value from URL path',
           range,
         },
         {
           label: '@RequestParam',
           kind: monaco.languages.CompletionItemKind.Keyword,
           insertText: '@RequestParam(required = false) ',
-          documentation: 'Binds URL query parameter',
+          documentation: 'Reads URL query parameter',
           range,
         },
         {
@@ -164,6 +179,251 @@ function registerMonacoEnhancements() {
   });
 }
 
+type FileTemplateKind =
+  | 'class'
+  | 'controller'
+  | 'service'
+  | 'repository'
+  | 'entity'
+  | 'sql'
+  | 'empty';
+
+function detectFileLanguage(fileName: string): ProjectFile['language'] {
+  const lower = fileName.toLowerCase();
+  if (lower.endsWith('.xml')) return 'xml';
+  if (lower.endsWith('.properties')) return 'properties';
+  if (lower.endsWith('.sql')) return 'sql';
+  if (lower.endsWith('.json')) return 'json';
+  return 'java';
+}
+
+function detectJavaPackageBase(files: ProjectFile[], mode: string): string {
+  const javaWithSrc = files.find((f) => f.path.startsWith('src/main/java/'));
+  if (javaWithSrc) {
+    const parts = javaWithSrc.path.split('/');
+    parts.pop();
+    return parts.join('/');
+  }
+  if (mode === 'spring-boot') {
+    return 'src/main/java/com/javalab';
+  }
+  return '';
+}
+
+function buildNewProjectFile(
+  rawInput: string,
+  template: FileTemplateKind,
+  existingFiles: ProjectFile[],
+  mode: string
+): { file?: ProjectFile; error?: string } {
+  const trimmed = rawInput.trim().replace(/^\/+/, '').replace(/\\/g, '/');
+  if (!trimmed) {
+    return { error: 'Enter a file name.' };
+  }
+  if (trimmed.includes('..')) {
+    return { error: 'Invalid path.' };
+  }
+
+  let normalizedPath = trimmed;
+  const hasSlash = normalizedPath.includes('/');
+  const baseName = normalizedPath.split('/').pop() || normalizedPath;
+  const hasExt = /\.[a-zA-Z0-9]+$/.test(baseName);
+
+  if (!hasExt) {
+    normalizedPath += template === 'sql' ? '.sql' : '.java';
+  }
+
+  const finalName = normalizedPath.split('/').pop() || normalizedPath;
+  const language = detectFileLanguage(finalName);
+
+  if (!hasSlash) {
+    if (language === 'java') {
+      const javaBase = detectJavaPackageBase(existingFiles, mode);
+      if (javaBase) {
+        normalizedPath = `${javaBase}/${finalName}`;
+      }
+    } else if (language === 'properties') {
+      const hasResources = existingFiles.some((f) =>
+        f.path.startsWith('src/main/resources/')
+      );
+      if (hasResources || mode === 'spring-boot') {
+        normalizedPath = `src/main/resources/${finalName}`;
+      }
+    }
+  }
+
+  if (existingFiles.some((f) => f.path.toLowerCase() === normalizedPath.toLowerCase())) {
+    return { error: 'File already exists.' };
+  }
+
+  const stem = finalName.replace(/\.[^.]+$/, '');
+  const className =
+    stem.charAt(0).toUpperCase() + stem.slice(1).replace(/[^a-zA-Z0-9_]/g, '');
+
+  let packageHeader = '';
+  if (normalizedPath.startsWith('src/main/java/')) {
+    const folder = normalizedPath.slice('src/main/java/'.length);
+    const segs = folder.split('/');
+    segs.pop();
+    if (segs.length > 0) {
+      packageHeader = `package ${segs.join('.')};\n\n`;
+    }
+  }
+
+  let content = '';
+  if (language === 'sql' || template === 'sql') {
+    content = [
+      '-- MySQL Table / Query Script',
+      'CREATE TABLE IF NOT EXISTS courses (',
+      '    id BIGINT AUTO_INCREMENT PRIMARY KEY,',
+      '    title VARCHAR(120) NOT NULL,',
+      '    credits INT NOT NULL',
+      ');',
+      '',
+    ].join('\n');
+  } else if (language === 'java') {
+    if (template === 'controller') {
+      const routeBase =
+        stem
+          .replace(/Controller$/i, '')
+          .replace(/[^a-zA-Z0-9]/g, '')
+          .toLowerCase() || 'items';
+      const plural = routeBase.endsWith('s') ? routeBase : `${routeBase}s`;
+      content = [
+        packageHeader.trimEnd(),
+        packageHeader ? '' : null,
+        'import org.springframework.web.bind.annotation.*;',
+        'import java.util.*;',
+        '',
+        '@RestController',
+        `@RequestMapping("/api/${plural}")`,
+        `public class ${className} {`,
+        '',
+        '    @GetMapping',
+        '    public List<String> getAll() {',
+        `        return List.of("Hello from ${className}");`,
+        '    }',
+        '}',
+        '',
+      ]
+        .filter((x) => x !== null)
+        .join('\n');
+    } else if (template === 'service') {
+      content = [
+        packageHeader.trimEnd(),
+        packageHeader ? '' : null,
+        'import org.springframework.stereotype.Service;',
+        '',
+        '@Service',
+        `public class ${className} {`,
+        '',
+        '    public String getInfo() {',
+        `        return "${className} is active";`,
+        '    }',
+        '}',
+        '',
+      ]
+        .filter((x) => x !== null)
+        .join('\n');
+    } else if (template === 'repository') {
+      const entityGuess = stem.replace(/Repository$/i, '') || 'Student';
+      const entityCap = entityGuess.charAt(0).toUpperCase() + entityGuess.slice(1);
+      content = [
+        packageHeader.trimEnd(),
+        packageHeader ? '' : null,
+        'import org.springframework.data.jpa.repository.JpaRepository;',
+        'import org.springframework.stereotype.Repository;',
+        '',
+        '@Repository',
+        `public interface ${className} extends JpaRepository<${entityCap}, Long> {`,
+        '}',
+        '',
+      ]
+        .filter((x) => x !== null)
+        .join('\n');
+    } else if (template === 'entity') {
+      const tableGuess = (stem.toLowerCase() || 'item') + 's';
+      content = [
+        packageHeader.trimEnd(),
+        packageHeader ? '' : null,
+        'import jakarta.persistence.*;',
+        '',
+        '@Entity',
+        `@Table(name = "${tableGuess}")`,
+        `public class ${className} {`,
+        '',
+        '    @Id',
+        '    @GeneratedValue(strategy = GenerationType.IDENTITY)',
+        '    private Long id;',
+        '',
+        '    private String name;',
+        '',
+        `    public ${className}() {}`,
+        '',
+        `    public ${className}(Long id, String name) {`,
+        '        this.id = id;',
+        '        this.name = name;',
+        '    }',
+        '',
+        '    public Long getId() { return id; }',
+        '    public void setId(Long id) { this.id = id; }',
+        '',
+        '    public String getName() { return name; }',
+        '    public void setName(String name) { this.name = name; }',
+        '}',
+        '',
+      ]
+        .filter((x) => x !== null)
+        .join('\n');
+    } else if (template === 'class') {
+      content = [
+        packageHeader.trimEnd(),
+        packageHeader ? '' : null,
+        `public class ${className} {`,
+        '    private Long id;',
+        '    private String name;',
+        '',
+        `    public ${className}() {}`,
+        '',
+        `    public ${className}(Long id, String name) {`,
+        '        this.id = id;',
+        '        this.name = name;',
+        '    }',
+        '',
+        '    public Long getId() { return id; }',
+        '    public void setId(Long id) { this.id = id; }',
+        '',
+        '    public String getName() { return name; }',
+        '    public void setName(String name) { this.name = name; }',
+        '}',
+        '',
+      ]
+        .filter((x) => x !== null)
+        .join('\n');
+    } else {
+      content = [
+        packageHeader.trimEnd(),
+        packageHeader ? '' : null,
+        `public class ${className} {`,
+        '    ',
+        '}',
+        '',
+      ]
+        .filter((x) => x !== null)
+        .join('\n');
+    }
+  }
+
+  return {
+    file: {
+      path: normalizedPath,
+      name: finalName,
+      language,
+      content,
+    },
+  };
+}
+
 interface CodeEditorPanelProps {
   theme: ThemeMode;
   files: ProjectFile[];
@@ -175,6 +435,9 @@ interface CodeEditorPanelProps {
   isBusy: boolean;
   onSelectFile: (path: string) => void;
   onChangeFile: (path: string, content: string) => void;
+  onCreateFile: (file: ProjectFile) => void;
+  onDeleteFile: (path: string) => void;
+  onRenameFile: (oldPath: string, newPath: string) => void;
   onSave: () => void;
   onRun: () => void;
   onStopServer: () => void;
@@ -193,6 +456,9 @@ export const CodeEditorPanel: React.FC<CodeEditorPanelProps> = ({
   isBusy,
   onSelectFile,
   onChangeFile,
+  onCreateFile,
+  onDeleteFile,
+  onRenameFile,
   onSave,
   onRun,
   onStopServer,
@@ -201,6 +467,44 @@ export const CodeEditorPanel: React.FC<CodeEditorPanelProps> = ({
 }) => {
   const editorRef = useRef<monaco.editor.IStandaloneCodeEditor | null>(null);
   const activeFile = files.find((f) => f.path === activeFilePath) || files[0];
+
+  const [explorerOpen, setExplorerOpen] = useState(true);
+  const [collapsedFolders, setCollapsedFolders] = useState<Record<string, boolean>>({});
+  const [creatingNew, setCreatingNew] = useState(false);
+  const [newFileTemplate, setNewFileTemplate] = useState<FileTemplateKind>('class');
+  const [newFileName, setNewFileName] = useState('');
+  const [createError, setCreateError] = useState('');
+
+  const [renamingPath, setRenamingPath] = useState<string | null>(null);
+  const [renameValue, setRenameValue] = useState('');
+  const [confirmDeletePath, setConfirmDeletePath] = useState<string | null>(null);
+
+  // Group files by folder like IntelliJ Compact Middle Packages
+  const groupedFolders = useMemo(() => {
+    const groups = new Map<string, ProjectFile[]>();
+    for (const file of files) {
+      const idx = file.path.lastIndexOf('/');
+      const folder = idx === -1 ? '/' : file.path.slice(0, idx);
+      const list = groups.get(folder) ?? [];
+      list.push(file);
+      groups.set(folder, list);
+    }
+    const entries = [...groups.entries()].sort(([a], [b]) => {
+      if (a === '/') return 1;
+      if (b === '/') return -1;
+      return a.localeCompare(b);
+    });
+    return entries;
+  }, [files]);
+
+  // Focus editor cleanly when switching file tabs
+  useEffect(() => {
+    if (creatingNew || renamingPath) return;
+    const timer = setTimeout(() => {
+      editorRef.current?.focus();
+    }, 30);
+    return () => clearTimeout(timer);
+  }, [activeFilePath, creatingNew, renamingPath]);
 
   // Sync error markers into Monaco editor
   useEffect(() => {
@@ -228,6 +532,58 @@ export const CodeEditorPanel: React.FC<CodeEditorPanelProps> = ({
     return lang;
   };
 
+  const renderFileIcon = (file: ProjectFile, isActive: boolean) => {
+    const color = isActive ? 'var(--accent)' : 'var(--text-secondary)';
+    if (file.language === 'sql') {
+      return <Database className="w-3.5 h-3.5 shrink-0" style={{ color }} />;
+    }
+    if (file.language === 'xml' || file.language === 'properties') {
+      return <FileText className="w-3.5 h-3.5 shrink-0" style={{ color }} />;
+    }
+    return <FileCode2 className="w-3.5 h-3.5 shrink-0" style={{ color }} />;
+  };
+
+  const handleConfirmCreate = (e: React.FormEvent) => {
+    e.preventDefault();
+    const { file, error } = buildNewProjectFile(
+      newFileName,
+      newFileTemplate,
+      files,
+      mode
+    );
+    if (error || !file) {
+      setCreateError(error || 'Invalid file name.');
+      return;
+    }
+    onCreateFile(file);
+    setCreatingNew(false);
+    setNewFileName('');
+    setCreateError('');
+  };
+
+  const handleConfirmRename = (oldPath: string) => {
+    const cleaned = renameValue.trim().replace(/^\/+/, '').replace(/\\/g, '/');
+    if (!cleaned || cleaned.includes('..')) {
+      setRenamingPath(null);
+      return;
+    }
+    const idx = oldPath.lastIndexOf('/');
+    const parent = idx === -1 ? '' : oldPath.slice(0, idx);
+    const nextPath = cleaned.includes('/')
+      ? cleaned
+      : parent
+      ? `${parent}/${cleaned}`
+      : cleaned;
+
+    if (
+      nextPath !== oldPath &&
+      !files.some((f) => f.path.toLowerCase() === nextPath.toLowerCase())
+    ) {
+      onRenameFile(oldPath, nextPath);
+    }
+    setRenamingPath(null);
+  };
+
   return (
     <section
       aria-label="Code Editor"
@@ -245,8 +601,24 @@ export const CodeEditorPanel: React.FC<CodeEditorPanelProps> = ({
           borderColor: 'var(--border-color)',
         }}
       >
-        {/* Multi-file Tabs */}
         <div className="flex items-center gap-1 overflow-x-auto min-w-0">
+          {/* Toggle Project Files Tree (VS Code / IntelliJ Explorer) */}
+          <button
+            type="button"
+            onClick={() => setExplorerOpen((o) => !o)}
+            title={explorerOpen ? 'Hide Project Files' : 'Show Project Files'}
+            className="h-7 px-2 rounded-md border flex items-center gap-1 text-xs font-medium whitespace-nowrap shrink-0 cursor-pointer"
+            style={{
+              backgroundColor: explorerOpen ? 'var(--accent-soft)' : 'var(--bg-panel)',
+              borderColor: 'var(--border-color)',
+              color: explorerOpen ? 'var(--accent)' : 'var(--text-secondary)',
+            }}
+          >
+            <FolderTree className="w-3.5 h-3.5" />
+            <span className="hidden lg:inline">Project</span>
+          </button>
+
+          {/* Multi-file Tabs */}
           {files.map((file) => {
             const isActive = activeFile?.path === file.path;
             const isDirty = Boolean(dirtyFiles[file.path]);
@@ -256,6 +628,7 @@ export const CodeEditorPanel: React.FC<CodeEditorPanelProps> = ({
                 key={file.path}
                 type="button"
                 onClick={() => onSelectFile(file.path)}
+                title={file.path}
                 className="h-8 px-2.5 rounded-md flex items-center gap-1.5 text-xs font-mono whitespace-nowrap shrink-0 cursor-pointer transition-colors"
                 style={{
                   backgroundColor: isActive ? 'var(--bg-panel)' : 'transparent',
@@ -267,10 +640,7 @@ export const CodeEditorPanel: React.FC<CodeEditorPanelProps> = ({
                   border: isActive ? '1px solid var(--border-color)' : '1px solid transparent',
                 }}
               >
-                <FileCode2
-                  className="w-3.5 h-3.5 shrink-0"
-                  style={{ color: isActive ? 'var(--accent)' : 'var(--text-secondary)' }}
-                />
+                {renderFileIcon(file, isActive)}
                 <span>{file.name}</span>
                 {file.readOnly && <Lock className="w-3 h-3 opacity-60" />}
                 {isDirty && (
@@ -283,6 +653,21 @@ export const CodeEditorPanel: React.FC<CodeEditorPanelProps> = ({
               </button>
             );
           })}
+
+          <button
+            type="button"
+            onClick={() => {
+              setExplorerOpen(true);
+              setCreatingNew(true);
+              setCreateError('');
+              setNewFileTemplate(mode === 'sql' ? 'sql' : 'class');
+            }}
+            title="Create new Java / SQL file"
+            className="h-7 w-7 rounded-md flex items-center justify-center shrink-0 cursor-pointer hover:opacity-80"
+            style={{ color: 'var(--accent)' }}
+          >
+            <FilePlus className="w-3.5 h-3.5" />
+          </button>
         </div>
 
         {/* Editor Action Buttons */}
@@ -369,45 +754,345 @@ export const CodeEditorPanel: React.FC<CodeEditorPanelProps> = ({
         </div>
       </div>
 
-      {/* Monaco Editor Canvas */}
-      <div className="flex-1 min-h-0 relative">
-        {activeFile && (
-          <Editor
-            height="100%"
-            path={activeFile.path}
-            language={mapLanguage(activeFile.language)}
-            value={activeFile.content}
-            theme={theme === 'dark' ? 'javalab-dark' : 'javalab-light'}
-            beforeMount={registerMonacoEnhancements}
-            onMount={(editor) => {
-              editorRef.current = editor;
-              editor.addCommand(monaco.KeyMod.CtrlCmd | monaco.KeyCode.KeyS, () => {
-                onSave();
-              });
+      {/* Main Split: IntelliJ / VS Code Project Explorer + Monaco Editor */}
+      <div className="flex-1 min-h-0 flex overflow-hidden">
+        {explorerOpen && (
+          <aside
+            aria-label="Project File Explorer"
+            className="w-52 shrink-0 border-r flex flex-col overflow-hidden"
+            style={{
+              backgroundColor: 'var(--bg-secondary)',
+              borderColor: 'var(--border-color)',
             }}
-            onChange={(val) => {
-              if (!activeFile.readOnly && val !== undefined) {
-                onChangeFile(activeFile.path, val);
-              }
-            }}
-            options={{
-              readOnly: Boolean(activeFile.readOnly),
-              fontFamily: "'JetBrains Mono', monospace",
-              fontSize: 13.5,
-              lineHeight: 22,
-              minimap: { enabled: false },
-              scrollBeyondLastLine: false,
-              automaticLayout: true,
-              tabSize: 4,
-              insertSpaces: true,
-              autoIndent: 'full',
-              smoothScrolling: true,
-              padding: { top: 12, bottom: 12 },
-              renderLineHighlight: 'line',
-              quickSuggestions: true,
-            }}
-          />
+          >
+            <div
+              className="h-8 px-2.5 border-b flex items-center justify-between gap-1 shrink-0"
+              style={{ borderColor: 'var(--border-color)' }}
+            >
+              <span
+                className="text-[11px] font-bold uppercase tracking-wider"
+                style={{ color: 'var(--text-secondary)' }}
+              >
+                Project Files
+              </span>
+              <button
+                type="button"
+                onClick={() => {
+                  setCreatingNew((c) => !c);
+                  setCreateError('');
+                  setNewFileTemplate(mode === 'sql' ? 'sql' : 'class');
+                }}
+                title="New File"
+                className="px-1.5 py-0.5 rounded text-[11px] font-semibold flex items-center gap-1 cursor-pointer"
+                style={{
+                  backgroundColor: 'var(--accent-soft)',
+                  color: 'var(--accent)',
+                }}
+              >
+                <FilePlus className="w-3 h-3" />
+                <span>New</span>
+              </button>
+            </div>
+
+            {/* Inline New File Form */}
+            {creatingNew && (
+              <form
+                onSubmit={handleConfirmCreate}
+                className="p-2 border-b space-y-1.5 text-xs shrink-0"
+                style={{
+                  backgroundColor: 'var(--bg-panel)',
+                  borderColor: 'var(--border-color)',
+                }}
+              >
+                <div className="flex items-center justify-between">
+                  <span className="font-semibold text-[11px]">Create New File</span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setCreatingNew(false);
+                      setCreateError('');
+                    }}
+                    className="p-0.5 cursor-pointer"
+                    style={{ color: 'var(--text-secondary)' }}
+                  >
+                    <X className="w-3 h-3" />
+                  </button>
+                </div>
+
+                <select
+                  value={newFileTemplate}
+                  onChange={(e) => setNewFileTemplate(e.target.value as FileTemplateKind)}
+                  aria-label="File template"
+                  className="w-full px-2 py-1 rounded border text-[11.5px] outline-none"
+                  style={{
+                    backgroundColor: 'var(--bg-secondary)',
+                    borderColor: 'var(--border-color)',
+                    color: 'var(--text-primary)',
+                  }}
+                >
+                  <option value="class">Java Class (Model / POJO)</option>
+                  <option value="controller">Spring @RestController</option>
+                  <option value="service">Spring @Service</option>
+                  <option value="repository">JPA @Repository</option>
+                  <option value="entity">JPA @Entity (MySQL Table)</option>
+                  <option value="sql">MySQL Script (.sql)</option>
+                  <option value="empty">Blank File</option>
+                </select>
+
+                <input
+                  type="text"
+                  autoFocus
+                  value={newFileName}
+                  onChange={(e) => {
+                    setNewFileName(e.target.value);
+                    setCreateError('');
+                  }}
+                  placeholder={
+                    newFileTemplate === 'sql'
+                      ? 'queries.sql'
+                      : newFileTemplate === 'controller'
+                      ? 'CourseController.java'
+                      : 'Course.java'
+                  }
+                  className="w-full px-2 py-1 rounded border text-[11.5px] font-mono outline-none"
+                  style={{
+                    backgroundColor: 'var(--bg-secondary)',
+                    borderColor: createError ? 'var(--error)' : 'var(--border-color)',
+                    color: 'var(--text-primary)',
+                  }}
+                />
+
+                {createError && (
+                  <div className="text-[11px]" style={{ color: 'var(--error)' }}>
+                    {createError}
+                  </div>
+                )}
+
+                <button
+                  type="submit"
+                  className="w-full py-1 rounded text-[11.5px] font-semibold text-white cursor-pointer"
+                  style={{ backgroundColor: 'var(--accent)' }}
+                >
+                  Create File
+                </button>
+              </form>
+            )}
+
+            {/* Folder & File Tree */}
+            <div className="flex-1 overflow-y-auto py-1.5 px-1 space-y-1">
+              {groupedFolders.map(([folder, folderFiles]) => {
+                const isRoot = folder === '/';
+                const isCollapsed = Boolean(collapsedFolders[folder]);
+                return (
+                  <div key={folder} className="space-y-0.5">
+                    {!isRoot && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setCollapsedFolders((prev) => ({
+                            ...prev,
+                            [folder]: !prev[folder],
+                          }))
+                        }
+                        className="w-full px-1.5 py-1 rounded flex items-center gap-1 text-left text-[11px] font-mono cursor-pointer hover:opacity-80"
+                        style={{ color: 'var(--text-secondary)' }}
+                        title={folder}
+                      >
+                        {isCollapsed ? (
+                          <ChevronRight className="w-3 h-3 shrink-0" />
+                        ) : (
+                          <ChevronDown className="w-3 h-3 shrink-0" />
+                        )}
+                        {isCollapsed ? (
+                          <Folder className="w-3.5 h-3.5 shrink-0" style={{ color: 'var(--accent)' }} />
+                        ) : (
+                          <FolderOpen className="w-3.5 h-3.5 shrink-0" style={{ color: 'var(--accent)' }} />
+                        )}
+                        <span className="truncate">{folder}</span>
+                      </button>
+                    )}
+
+                    {!isCollapsed && (
+                      <div className={isRoot ? 'space-y-0.5' : 'pl-3 space-y-0.5'}>
+                        {folderFiles.map((file) => {
+                          const isActive = activeFile?.path === file.path;
+                          const isRenaming = renamingPath === file.path;
+                          const isConfirmDelete = confirmDeletePath === file.path;
+                          const hasErr = diagnostics.some((d) => d.file === file.name);
+                          const canModify = !file.readOnly;
+                          const canDelete = !file.readOnly && files.length > 1;
+
+                          if (isRenaming) {
+                            return (
+                              <div key={file.path} className="px-1 py-0.5">
+                                <input
+                                  type="text"
+                                  autoFocus
+                                  value={renameValue}
+                                  onChange={(e) => setRenameValue(e.target.value)}
+                                  onKeyDown={(e) => {
+                                    if (e.key === 'Enter') handleConfirmRename(file.path);
+                                    if (e.key === 'Escape') setRenamingPath(null);
+                                  }}
+                                  onBlur={() => handleConfirmRename(file.path)}
+                                  className="w-full px-1.5 py-0.5 rounded border text-[11.5px] font-mono outline-none"
+                                  style={{
+                                    backgroundColor: 'var(--bg-panel)',
+                                    borderColor: 'var(--accent)',
+                                    color: 'var(--text-primary)',
+                                  }}
+                                />
+                              </div>
+                            );
+                          }
+
+                          return (
+                            <div
+                              key={file.path}
+                              className="group flex items-center justify-between gap-1 px-1.5 py-1 rounded text-[11.5px] font-mono transition-colors"
+                              style={{
+                                backgroundColor: isActive ? 'var(--accent-soft)' : 'transparent',
+                                color: hasErr
+                                  ? 'var(--error)'
+                                  : isActive
+                                  ? 'var(--accent)'
+                                  : 'var(--text-primary)',
+                              }}
+                            >
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setConfirmDeletePath(null);
+                                  onSelectFile(file.path);
+                                }}
+                                className="flex-1 min-w-0 flex items-center gap-1.5 text-left cursor-pointer"
+                                title={file.path}
+                              >
+                                {renderFileIcon(file, isActive)}
+                                <span className="truncate">{file.name}</span>
+                              </button>
+
+                              {file.readOnly ? (
+                                <Lock className="w-3 h-3 opacity-50 shrink-0" />
+                              ) : isConfirmDelete ? (
+                                <div className="flex items-center gap-0.5 shrink-0">
+                                  <button
+                                    type="button"
+                                    title="Confirm delete"
+                                    onClick={() => {
+                                      setConfirmDeletePath(null);
+                                      onDeleteFile(file.path);
+                                    }}
+                                    className="p-0.5 rounded cursor-pointer"
+                                    style={{ color: 'var(--error)' }}
+                                  >
+                                    <Check className="w-3 h-3" />
+                                  </button>
+                                  <button
+                                    type="button"
+                                    title="Cancel"
+                                    onClick={() => setConfirmDeletePath(null)}
+                                    className="p-0.5 rounded cursor-pointer"
+                                    style={{ color: 'var(--text-secondary)' }}
+                                  >
+                                    <X className="w-3 h-3" />
+                                  </button>
+                                </div>
+                              ) : (
+                                <div className="hidden group-hover:flex items-center gap-0.5 shrink-0">
+                                  {canModify && (
+                                    <button
+                                      type="button"
+                                      title="Rename file"
+                                      onClick={(e) => {
+                                        e.stopPropagation();
+                                        setRenamingPath(file.path);
+                                        setRenameValue(file.name);
+                                      }}
+                                      className="p-0.5 rounded cursor-pointer hover:opacity-80"
+                                      style={{ color: 'var(--text-secondary)' }}
+                                    >
+                                      <Pencil className="w-3 h-3" />
+                                    </button>
+                                  )}
+                                  {canDelete && (
+                                    <button
+                                      type="button"
+                                      title="Delete file"
+                                      onClick={(e) => {
+                                        e.stopPropagation();
+                                        setConfirmDeletePath(file.path);
+                                      }}
+                                      className="p-0.5 rounded cursor-pointer hover:opacity-80"
+                                      style={{ color: 'var(--error)' }}
+                                    >
+                                      <Trash2 className="w-3 h-3" />
+                                    </button>
+                                  )}
+                                </div>
+                              )}
+                            </div>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          </aside>
         )}
+
+        {/* Monaco Editor Canvas */}
+        <div
+          className="flex-1 min-w-0 h-full relative"
+          onMouseDown={() => {
+            editorRef.current?.focus();
+          }}
+        >
+          {activeFile && (
+            <Editor
+              height="100%"
+              path={activeFile.path}
+              language={mapLanguage(activeFile.language)}
+              value={activeFile.content}
+              theme={theme === 'dark' ? 'javalab-dark' : 'javalab-light'}
+              beforeMount={registerMonacoEnhancements}
+              onMount={(editor) => {
+                editorRef.current = editor;
+                editor.addCommand(monaco.KeyMod.CtrlCmd | monaco.KeyCode.KeyS, () => {
+                  onSave();
+                });
+                editor.focus();
+              }}
+              onChange={(val) => {
+                if (!activeFile.readOnly && val !== undefined) {
+                  onChangeFile(activeFile.path, val);
+                }
+              }}
+              options={{
+                readOnly: Boolean(activeFile.readOnly),
+                fontFamily: "'JetBrains Mono', monospace",
+                fontSize: 13.5,
+                lineHeight: 22,
+                minimap: { enabled: false },
+                scrollBeyondLastLine: false,
+                automaticLayout: true,
+                tabSize: 4,
+                insertSpaces: true,
+                autoIndent: 'full',
+                smoothScrolling: true,
+                padding: { top: 12, bottom: 12 },
+                renderLineHighlight: 'all',
+                cursorStyle: 'line',
+                cursorWidth: 2,
+                cursorBlinking: 'blink',
+                cursorSmoothCaretAnimation: 'on',
+                quickSuggestions: true,
+              }}
+            />
+          )}
+        </div>
       </div>
     </section>
   );
