@@ -177,6 +177,123 @@ public class EchoController {
       explanation: 'DELETE is the standard HTTP verb for removing a record.',
     },
   },
+  {
+    id: 'l4-postman-api-testing',
+    levelId: 'level-4',
+    levelNumber: 4,
+    levelTitle: 'Backend Foundations',
+    order: 3,
+    title: 'Postman & API Testing Workflow',
+    subtitle: 'Test Params, Headers, Bearer Auth & Bodies without a frontend',
+    xp: 140,
+    estimatedMinutes: 14,
+    mode: 'spring-boot',
+    previewAppId: 'http-inspector',
+    conceptTitle: 'Testing Your API Like a Pro with Postman',
+    conceptExplanation:
+      'Before building a full website, backend developers open a tool like Postman to fire real requests at their API. Every request has four simple parts: URL & Query Params (`?env=prod`), Headers (`X-Api-Key` or `Authorization: Bearer ...`), Body (`JSON` for text or `form-data` for files), and the Response (Status Code + JSON + Headers).',
+    whyItMatters:
+      'Testing in Postman (or the Postman Workbench right here on your right!) lets you prove your Java API works 100% before connecting any frontend.',
+    analogy:
+      'Postman is like a car mechanic’s test bench. You do not build an entire car body (React UI) just to check if the engine (Java backend) runs—you plug the test bench straight into the engine and read the gauges.',
+    codeWalkthrough: [
+      {
+        snippet: '@RequestHeader(value = "X-Api-Key", required = false) String apiKey',
+        useLabel: 'Read Postman Headers tab',
+        whatItDoes: 'Reads a custom header (like `X-Api-Key` or `Authorization`) sent from the Headers or Auth tab.',
+        whyNeeded: 'API keys and login tokens travel inside Headers, safely outside the URL.',
+      },
+      {
+        snippet: '@RequestParam(value = "env", defaultValue = "dev") String env',
+        useLabel: 'Read Postman Params tab',
+        whatItDoes: 'Reads query settings after `?` like `/api/postman/inspect?env=prod`, defaulting to `"dev"` if left empty.',
+        whyNeeded: 'Makes query options flexible without crashing when users omit them.',
+      },
+    ],
+    taskDescription:
+      'In `PostmanLabController.java`: (1) Finish `inspect(...)` so `authorized` is `true` when `apiKey != null && !apiKey.isBlank()`, returning `env`, `authorized`, and `"client": "Postman"`. (2) Add `@PostMapping("/api/postman/order")` accepting `@RequestBody Map<String, Object> order` and returning `ResponseEntity.status(HttpStatus.CREATED).body(order)`. Try both in the API Tester on the right!',
+    expectedOutput: 'GET /api/postman/inspect returns {"authorized": true, "env": "prod", "client": "Postman"} when X-Api-Key header is sent.',
+    hints: [
+      'In `inspect`: `boolean ok = apiKey != null && !apiKey.isBlank();` then `return Map.of("authorized", ok, "env", env, "client", "Postman");`.',
+      'For `createOrder`: `@PostMapping("/order") public ResponseEntity<Map<String, Object>> createOrder(@RequestBody Map<String, Object> order) { return ResponseEntity.status(HttpStatus.CREATED).body(order); }`',
+    ],
+    suggestedCommand: 'mvn spring-boot:run',
+    files: [
+      {
+        path: 'src/main/java/com/javalab/PostmanLabController.java',
+        name: 'PostmanLabController.java',
+        language: 'java',
+        content: `package com.javalab;
+
+import org.springframework.http.*;
+import org.springframework.web.bind.annotation.*;
+import java.util.*;
+
+@RestController
+@RequestMapping("/api/postman")
+public class PostmanLabController {
+
+    @GetMapping("/inspect")
+    public Map<String, Object> inspect(
+            @RequestHeader(value = "X-Api-Key", required = false) String apiKey,
+            @RequestParam(value = "env", defaultValue = "dev") String env) {
+        // TODO: Set authorized = true if apiKey is not null and not blank
+        boolean authorized = false;
+        return Map.of(
+            "authorized", authorized,
+            "env", env,
+            "client", "Postman"
+        );
+    }
+
+    // TODO: Add @PostMapping("/order") accepting @RequestBody Map<String, Object> order
+    // Return ResponseEntity.status(HttpStatus.CREATED).body(order)
+}
+`,
+      },
+    ],
+    testCases: [
+      {
+        id: 'tc-1',
+        name: 'Reads X-Api-Key header and ?env= query param',
+        description: 'GET /api/postman/inspect?env=prod with X-Api-Key returns authorized: true',
+        type: 'http',
+        method: 'GET',
+        endpoint: '/api/postman/inspect?env=prod',
+        headers: { 'X-Api-Key': 'secret-123' },
+        expectedStatus: 200,
+        expectedJsonMatch: { authorized: true, env: 'prod', client: 'Postman' },
+      },
+      {
+        id: 'tc-2',
+        name: 'Without X-Api-Key returns authorized: false',
+        description: 'GET /api/postman/inspect defaults env=dev and authorized=false',
+        type: 'http',
+        hidden: true,
+        method: 'GET',
+        endpoint: '/api/postman/inspect',
+        expectedStatus: 200,
+        expectedJsonMatch: { authorized: false, env: 'dev' },
+      },
+      {
+        id: 'tc-3',
+        name: 'POST /api/postman/order returns 201 Created',
+        description: 'Echoes JSON Body with HTTP 201',
+        type: 'http',
+        method: 'POST',
+        endpoint: '/api/postman/order',
+        body: { item: 'Mechanical Keyboard', qty: 2 },
+        expectedStatus: 201,
+        expectedContains: ['Mechanical Keyboard'],
+      },
+    ],
+    quiz: {
+      question: 'In Postman, which tab do you use to send `X-Api-Key` or `Authorization` tokens?',
+      options: ['Params', 'Headers / Auth', 'Cookies', 'Console'],
+      correctIndex: 1,
+      explanation: 'API keys and Bearer tokens belong in the Headers or Authorization tab—never inside the URL query string.',
+    },
+  },
 
   // ================= LEVEL 5: SPRING BOOT =================
   {
@@ -825,6 +942,435 @@ public class StudentController {
       explanation: 'Constructor injection makes dependencies clear, safe, and easy to test.',
     },
   },
+  {
+    id: 'l5-multipart-form-data',
+    levelId: 'level-5',
+    levelNumber: 5,
+    levelTitle: 'Spring Boot',
+    order: 5,
+    title: 'File Uploads & Retrieval (multipart/form-data)',
+    subtitle: 'Send real files to the backend and fetch them back safely',
+    xp: 180,
+    estimatedMinutes: 15,
+    mode: 'spring-boot',
+    previewAppId: 'multipart-files',
+    conceptTitle: 'Uploading Files (multipart/form-data) & Fetching Them Back',
+    conceptExplanation:
+      'JSON is great for simple words and numbers, like a name or price. But photos, PDFs, and text files are raw file bytes, not plain JSON text. Sending and fetching real files takes two clean steps: (1) Upload using `multipart/form-data` where one pocket holds the file (`MultipartFile`) and another holds text (`@RequestParam`). (2) Fetch/Retrieve using `GET /api/files` for the fast file list and `GET /api/files/{id}/download` (`ResponseEntity<byte[]>`) to bring back the exact file bytes.',
+    whyItMatters:
+      'Every real backend needs file uploads and downloads—profile pictures, resumes, homework PDFs, or invoices. Splitting upload, listing, and download keeps your API fast and clean.',
+    analogy:
+      'Think of sending mail. JSON is a flat postcard where you can only write text. `multipart/form-data` is a delivery box with separate pockets inside: you put a physical photo in Pocket A (`file`) and a sticky note saying "My avatar" in Pocket B (`description`).',
+    whySeparateClass: {
+      title: 'Why keep file info in a StoredFile class instead of raw bytes?',
+      fastApiComparison:
+        'A browser needs two separate things from your backend: a fast list of file names for the screen, and the real file bytes only when someone clicks Download.',
+      reasons: [
+        {
+          label: 'Fast list on screen (GET /api/files)',
+          detail: 'Keeping `filename`, `size`, and `description` in `StoredFile` lets you show a neat file list without sending big file bytes every time.',
+        },
+        {
+          label: 'Remembering what kind of file it is',
+          detail: '`StoredFile` saves the file type (like `image/png` or `text/plain`), so the browser knows whether to show a picture or download a file.',
+        },
+      ],
+    },
+    codeWalkthrough: [
+      {
+        snippet: 'consumes = MediaType.MULTIPART_FORM_DATA_VALUE',
+        useLabel: 'Tell Spring a parcel box is coming',
+        whatItDoes: 'Tells Spring Boot this endpoint expects `multipart/form-data` pockets instead of a JSON postcard.',
+        whyNeeded: 'Without this, Spring expects JSON and refuses uploaded files.',
+      },
+      {
+        snippet: '@RequestParam("file") MultipartFile file',
+        useLabel: 'Open the file pocket',
+        whatItDoes: 'Grabs the uploaded file from the pocket named `"file"` and gives you `file.getOriginalFilename()`, `file.getSize()`, and `file.getBytes()`.',
+        whyNeeded: '`@RequestBody` only reads text JSON, so `MultipartFile` is how Spring reads real file bytes safely.',
+      },
+      {
+        snippet: '@RequestParam(value = "description", defaultValue = "") String description',
+        useLabel: 'Read the sticky note pocket',
+        whatItDoes: 'Reads the extra text note sent in the same box, or uses `""` if the user left the note empty.',
+        whyNeeded: 'Lets you send a file and text info together in one single upload click.',
+      },
+    ],
+    taskDescription:
+      'Complete `upload(...)` inside `FileController.java`. Check if `file.isEmpty()` (if true, throw `new IllegalArgumentException("Please pick a file first")`). Then create a new `StoredFile` using `nextId++`, `file.getOriginalFilename()`, `file.getContentType()`, `file.getSize()`, `description`, and `file.getBytes()`, add it to `files`, and return `toSummary(saved)`.',
+    expectedOutput: 'Uploading a file in the Live Preview saves it to your Spring Boot backend and lets you preview or download it.',
+    hints: [
+      'Line 1: `if (file.isEmpty()) { throw new IllegalArgumentException("Please pick a file first"); }`',
+      'Line 2: `StoredFile saved = new StoredFile(nextId++, file.getOriginalFilename(), file.getContentType(), file.getSize(), description, file.getBytes());`',
+      'Line 3: `files.add(saved); return toSummary(saved);`',
+    ],
+    suggestedCommand: 'mvn spring-boot:run',
+    files: [
+      {
+        path: 'src/main/java/com/javalab/StoredFile.java',
+        name: 'StoredFile.java',
+        language: 'java',
+        content: `package com.javalab;
+
+public class StoredFile {
+    private Long id;
+    private String filename;
+    private String contentType;
+    private long size;
+    private String description;
+    private byte[] data;
+
+    public StoredFile(Long id, String filename, String contentType, long size, String description, byte[] data) {
+        this.id = id;
+        this.filename = filename;
+        this.contentType = contentType;
+        this.size = size;
+        this.description = description;
+        this.data = data;
+    }
+
+    public Long getId() { return id; }
+    public String getFilename() { return filename; }
+    public String getContentType() { return contentType; }
+    public long getSize() { return size; }
+    public String getDescription() { return description; }
+    public byte[] getData() { return data; }
+}
+`,
+      },
+      {
+        path: 'src/main/java/com/javalab/FileController.java',
+        name: 'FileController.java',
+        language: 'java',
+        content: `package com.javalab;
+
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.*;
+import org.springframework.web.multipart.MultipartFile;
+import java.util.*;
+
+@RestController
+@RequestMapping("/api/files")
+public class FileController {
+    private List<StoredFile> files = new ArrayList<>();
+    private Long nextId = 1L;
+
+    private Map<String, Object> toSummary(StoredFile f) {
+        Map<String, Object> info = new HashMap<>();
+        info.put("id", f.getId());
+        info.put("filename", f.getFilename());
+        info.put("contentType", f.getContentType());
+        info.put("size", f.getSize());
+        info.put("description", f.getDescription());
+        return info;
+    }
+
+    @GetMapping
+    public List<Map<String, Object>> list() {
+        List<Map<String, Object>> result = new ArrayList<>();
+        for (StoredFile f : files) {
+            result.add(toSummary(f));
+        }
+        return result;
+    }
+
+    @PostMapping(value = "/upload", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+    public Map<String, Object> upload(
+            @RequestParam("file") MultipartFile file,
+            @RequestParam(value = "description", defaultValue = "") String description) {
+        // TODO: Reject empty files, save a new StoredFile with file.getBytes(), and return toSummary(saved)
+        return Map.of("status", "todo");
+    }
+
+    @GetMapping("/{id}/download")
+    public ResponseEntity<byte[]> download(@PathVariable Long id) {
+        for (StoredFile f : files) {
+            if (f.getId().equals(id)) {
+                return ResponseEntity.ok()
+                    .header(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=\\"" + f.getFilename() + "\\"")
+                    .contentType(MediaType.parseMediaType(f.getContentType()))
+                    .body(f.getData());
+            }
+        }
+        throw new ResourceNotFoundException("File not found");
+    }
+}
+`,
+      },
+    ],
+    testCases: [
+      {
+        id: 'tc-1',
+        name: 'POST /api/files/upload saves uploaded file and description',
+        description: 'Reads MultipartFile name, size, note, and bytes',
+        type: 'http',
+        method: 'POST',
+        endpoint: '/api/files/upload',
+        multipart: {
+          fileField: 'file',
+          fileName: 'welcome-note.txt',
+          contentType: 'text/plain',
+          content: 'Multipart upload is easy!',
+          fields: { description: 'My first uploaded file' },
+        },
+        expectedStatus: 200,
+        expectedContains: ['welcome-note.txt', 'My first uploaded file'],
+      },
+      {
+        id: 'tc-2',
+        name: 'GET /api/files/1/download sends back the exact file',
+        description: 'Returns the same text bytes that were uploaded',
+        type: 'http',
+        hidden: true,
+        method: 'GET',
+        endpoint: '/api/files/1/download',
+        expectedStatus: 200,
+        expectedContains: ['Multipart upload is easy!'],
+      },
+    ],
+    quiz: {
+      question: 'Why do we use multipart/form-data instead of JSON when uploading a photo or PDF?',
+      options: [
+        'JSON is only for numbers, not strings',
+        'multipart/form-data lets the request carry raw file bytes in one pocket and text fields in another',
+        'Spring Boot does not support JSON',
+        'multipart/form-data makes files smaller automatically',
+      ],
+      correctIndex: 1,
+      explanation: 'JSON works for text data, while multipart/form-data packs binary files and text fields cleanly into one request.',
+    },
+  },
+  {
+    id: 'l5-global-error-handling',
+    levelId: 'level-5',
+    levelNumber: 5,
+    levelTitle: 'Spring Boot',
+    order: 6,
+    title: 'Global Error Handling (@RestControllerAdvice)',
+    subtitle: 'Catch errors in one place and return clean JSON replies',
+    xp: 170,
+    estimatedMinutes: 14,
+    mode: 'spring-boot',
+    previewAppId: 'http-inspector',
+    conceptTitle: 'One Central Error Catcher for All Controllers',
+    conceptExplanation:
+      'If 10 controllers each write `try/catch` blocks, your code gets messy fast. Instead, Spring lets you create ONE `@RestControllerAdvice` class with `@ExceptionHandler` methods. Whenever any controller throws `ResourceNotFoundException`, Spring catches it automatically and sends back a neat JSON error message with HTTP 404.',
+    whyItMatters:
+      'Clean, predictable error JSON makes frontends and mobile apps much easier to build because every error follows the exact same shape.',
+    analogy:
+      'Think of `@RestControllerAdvice` as a store’s Customer Service Desk. Cashiers (Controllers) do not handle complaints on their own—if anything goes wrong anywhere in the store, it goes straight to the Customer Service Desk for one polite, consistent reply.',
+    codeWalkthrough: [
+      {
+        snippet: '@RestControllerAdvice',
+        useLabel: 'Watch all controllers',
+        whatItDoes: 'Tells Spring Boot to listen for thrown exceptions across every `@RestController` in your app.',
+        whyNeeded: 'Saves you from repeating `try/catch` inside every endpoint method.',
+      },
+      {
+        snippet: '@ExceptionHandler(ResourceNotFoundException.class)',
+        useLabel: 'Catch a specific error',
+        whatItDoes: 'Runs this method whenever `throw new ResourceNotFoundException(...)` happens anywhere.',
+        whyNeeded: 'Turns a Java crash/exception into a clean `404 Not Found` JSON object for the user.',
+      },
+    ],
+    taskDescription:
+      'In `GlobalExceptionHandler.java`, add `@RestControllerAdvice` above the class and `@ExceptionHandler(ResourceNotFoundException.class)` above `handleNotFound(ResourceNotFoundException ex)`. Return `ResponseEntity.status(HttpStatus.NOT_FOUND).body(Map.of("status", 404, "error", "Friendly Not Found", "message", ex.getMessage()))`.',
+    expectedOutput: 'GET /api/items/99 returns HTTP 404 with {"status": 404, "error": "Friendly Not Found", "message": "..."}.',
+    hints: [
+      'Put `@RestControllerAdvice` above `public class GlobalExceptionHandler`.',
+      'Put `@ExceptionHandler(ResourceNotFoundException.class)` above `handleNotFound`.',
+      'Build the map with `"status"`, `"error"`, `"message"` (`ex.getMessage()`) and wrap in `ResponseEntity.status(HttpStatus.NOT_FOUND).body(...)`.',
+    ],
+    suggestedCommand: 'mvn spring-boot:run',
+    files: [
+      {
+        path: 'src/main/java/com/javalab/ItemController.java',
+        name: 'ItemController.java',
+        language: 'java',
+        readOnly: true,
+        content: `package com.javalab;
+
+import org.springframework.web.bind.annotation.*;
+import java.util.*;
+
+@RestController
+@RequestMapping("/api/items")
+public class ItemController {
+    @GetMapping("/{id}")
+    public Map<String, Object> getItem(@PathVariable Long id) {
+        if (id != 1L) {
+            throw new ResourceNotFoundException("Item " + id + " does not exist");
+        }
+        return Map.of("id", 1, "name", "Spring Boot Handbook");
+    }
+}
+`,
+      },
+      {
+        path: 'src/main/java/com/javalab/GlobalExceptionHandler.java',
+        name: 'GlobalExceptionHandler.java',
+        language: 'java',
+        content: `package com.javalab;
+
+import org.springframework.http.*;
+import org.springframework.web.bind.annotation.*;
+import java.util.*;
+
+// TODO: Add @RestControllerAdvice here
+public class GlobalExceptionHandler {
+
+    // TODO: Add @ExceptionHandler(ResourceNotFoundException.class)
+    public ResponseEntity<Map<String, Object>> handleNotFound(ResourceNotFoundException ex) {
+        // TODO: Return 404 JSON with status, error: "Friendly Not Found", and message: ex.getMessage()
+        return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR).body(Map.of("error", "Not handled"));
+    }
+}
+`,
+      },
+    ],
+    testCases: [
+      {
+        id: 'tc-1',
+        name: 'Existing item returns 200 OK',
+        description: 'GET /api/items/1 succeeds normally',
+        type: 'http',
+        method: 'GET',
+        endpoint: '/api/items/1',
+        expectedStatus: 200,
+        expectedContains: ['Spring Boot Handbook'],
+      },
+      {
+        id: 'tc-2',
+        name: 'Missing item triggers @RestControllerAdvice 404 JSON',
+        description: 'GET /api/items/99 returns custom Friendly Not Found body',
+        type: 'http',
+        method: 'GET',
+        endpoint: '/api/items/99',
+        expectedStatus: 404,
+        expectedContains: ['Friendly Not Found', 'Item 99 does not exist'],
+      },
+    ],
+    quiz: {
+      question: 'Why is @RestControllerAdvice better than writing try/catch inside every endpoint?',
+      options: [
+        'It puts all error formatting in one central class instead of repeating it everywhere',
+        'It makes MySQL run twice as fast',
+        'It removes the need for @GetMapping',
+        'It hides all HTTP status codes',
+      ],
+      correctIndex: 0,
+      explanation: 'One @RestControllerAdvice class formats errors consistently across every controller.',
+    },
+  },
+  {
+    id: 'l5-cors-config',
+    levelId: 'level-5',
+    levelNumber: 5,
+    levelTitle: 'Spring Boot',
+    order: 7,
+    title: 'CORS, Ports & application.properties',
+    subtitle: 'Allow your React/Vite frontend to call your Spring Boot backend',
+    xp: 160,
+    estimatedMinutes: 12,
+    mode: 'spring-boot',
+    previewAppId: 'http-inspector',
+    conceptTitle: 'Why Browsers Block Cross-Origin Calls (and How @CrossOrigin Fixes It)',
+    conceptExplanation:
+      'In real projects, your frontend runs on one port (like `http://localhost:5173`) and your Java backend runs on another (`http://localhost:8080`). For safety, web browsers block `fetch()` calls between different ports unless the backend sends back an `Access-Control-Allow-Origin` header. In Spring Boot, adding `@CrossOrigin` adds that header automatically! You can also customize your port or database URL inside `application.properties`.',
+    whyItMatters:
+      'Almost every beginner hits a "CORS policy blocked" error the very first time their React frontend tries to talk to Spring Boot. Knowing `@CrossOrigin` solves it in one line.',
+    analogy:
+      'CORS is like a security guard at an apartment gate. Your Java backend lives at apartment `:8080`, and your React website knocks from `:5173`. `@CrossOrigin(origins = "http://localhost:5173")` puts your React app on the building’s approved guest list so the guard lets replies through.',
+    codeWalkthrough: [
+      {
+        snippet: '@CrossOrigin(origins = "http://localhost:5173")',
+        useLabel: 'Approve frontend origin',
+        whatItDoes: 'Tells Spring Boot to attach `Access-Control-Allow-Origin: http://localhost:5173` on every reply.',
+        whyNeeded: 'Without this header, browsers block frontend JavaScript from reading your API response.',
+      },
+      {
+        snippet: 'server.port=8080',
+        useLabel: 'Configure app settings',
+        whatItDoes: 'Sets the web server port and settings in `application.properties` without editing Java code.',
+        whyNeeded: 'Lets you swap ports or database passwords cleanly between your laptop and production.',
+      },
+    ],
+    taskDescription:
+      'In `PublicInfoController.java`, add `@CrossOrigin(origins = "http://localhost:5173")` above `@RestController`, and add `@GetMapping("/api/public/info")` returning `Map.of("service", "javalab-api", "cors", "enabled")`.',
+    expectedOutput: 'GET /api/public/info returns 200 OK with header Access-Control-Allow-Origin: http://localhost:5173.',
+    hints: [
+      'Put `@CrossOrigin(origins = "http://localhost:5173")` right above `@RestController`.',
+      'Inside `info()`, return `Map.of("service", "javalab-api", "cors", "enabled");`.',
+    ],
+    suggestedCommand: 'mvn spring-boot:run',
+    files: [
+      {
+        path: 'src/main/resources/application.properties',
+        name: 'application.properties',
+        language: 'properties',
+        readOnly: true,
+        content: `# Core Spring Boot configuration
+spring.application.name=javalab-api
+server.port=8080
+`,
+      },
+      {
+        path: 'src/main/java/com/javalab/PublicInfoController.java',
+        name: 'PublicInfoController.java',
+        language: 'java',
+        content: `package com.javalab;
+
+import org.springframework.web.bind.annotation.*;
+import java.util.*;
+
+// TODO: Add @CrossOrigin(origins = "http://localhost:5173")
+@RestController
+public class PublicInfoController {
+
+    // TODO: Add @GetMapping("/api/public/info") returning service + cors status
+    public Map<String, Object> info() {
+        return new HashMap<>();
+    }
+}
+`,
+      },
+    ],
+    testCases: [
+      {
+        id: 'tc-1',
+        name: 'GET /api/public/info returns service JSON',
+        description: 'Endpoint responds 200 OK with service and cors keys',
+        type: 'http',
+        method: 'GET',
+        endpoint: '/api/public/info',
+        expectedStatus: 200,
+        expectedJsonMatch: { service: 'javalab-api', cors: 'enabled' },
+      },
+      {
+        id: 'tc-2',
+        name: 'Response includes Access-Control-Allow-Origin header',
+        description: 'CORS header matches http://localhost:5173',
+        type: 'http',
+        method: 'GET',
+        endpoint: '/api/public/info',
+        expectedStatus: 200,
+        expectedHeaders: { 'Access-Control-Allow-Origin': 'http://localhost:5173' },
+      },
+    ],
+    quiz: {
+      question: 'Why does a React app on :5173 need @CrossOrigin on a Spring Boot controller on :8080?',
+      options: [
+        'Browsers block requests across different ports unless the server sends Access-Control-Allow-Origin',
+        'React cannot send JSON without CORS',
+        '@CrossOrigin makes Spring Boot connect to MySQL',
+        'It speeds up Java compilation',
+      ],
+      correctIndex: 0,
+      explanation: 'Browsers enforce the Same-Origin Policy across different ports/domains until the backend permits the origin with CORS headers.',
+    },
+  },
 
   // ================= LEVEL 6: DATABASE INTEGRATION =================
   {
@@ -1120,6 +1666,186 @@ public class StudentController {
       ],
       correctIndex: 1,
       explanation: 'It lets the database assign a fresh ID number automatically for each new row.',
+    },
+  },
+  {
+    id: 'l6-relationships-foreign-keys',
+    levelId: 'level-6',
+    levelNumber: 6,
+    levelTitle: 'Database Integration',
+    order: 3,
+    title: 'Table Relationships (@ManyToOne & Foreign Keys)',
+    subtitle: 'Connect Enrollments to Students without copying data',
+    xp: 190,
+    estimatedMinutes: 16,
+    mode: 'spring-boot',
+    previewAppId: 'http-inspector',
+    conceptTitle: 'Linking Two MySQL Tables with a Foreign Key',
+    conceptExplanation:
+      'In a real database, you never copy a student’s name and email into every course enrollment row—if their email changes, you would have to update 20 places! Instead, the `enrollments` table stores a `studentId` (a Foreign Key) pointing back to `students.id`. One student can have many enrollments (`@OneToMany` / `@ManyToOne`).',
+    whyItMatters:
+      'Every real app connects tables—Users -> Orders, Students -> Enrollments, Authors -> Books. Understanding foreign keys keeps your database clean and bug-free.',
+    analogy:
+      'Think of a library receipt. Instead of printing your full name, birthday, and street address on every single book slip, the receipt simply stores your Library Card ID (`studentId`). One number links every borrowed book back to you.',
+    whySeparateClass: {
+      title: 'Why store Enrollment.java separately from Student.java?',
+      fastApiComparison:
+        'Each MySQL table models one real-world thing (`students` and `enrollments`), linked by `studentId`:',
+      reasons: [
+        {
+          label: 'Zero duplicate student info',
+          detail: '`Enrollment` stores only `id`, `studentId`, and `courseName`—updating the student’s email once updates it everywhere.',
+        },
+        {
+          label: 'Nested relational endpoints',
+          detail: 'Lets you build clean URLs like `GET /api/students/1/enrollments` to fetch all courses for one student.',
+        },
+      ],
+    },
+    codeWalkthrough: [
+      {
+        snippet: 'FOREIGN KEY (student_id) REFERENCES students(id)',
+        useLabel: 'MySQL relationship link',
+        whatItDoes: 'Tells MySQL that `student_id` in `enrollments` must point to a real row in `students`.',
+        whyNeeded: 'Prevents orphan enrollments for students that do not exist.',
+      },
+      {
+        snippet: '@GetMapping("/students/{studentId}/enrollments")',
+        useLabel: 'Query child records',
+        whatItDoes: 'Filters enrollments where `e.getStudentId().equals(studentId)`.',
+        whyNeeded: 'Lets the frontend load only one student’s classes at a time.',
+      },
+    ],
+    taskDescription:
+      'In `EnrollmentController.java`: (1) Finish `@PostMapping("/enrollments")` to set `enrollment.setId(nextId++)`, add it to `enrollments`, and return `ResponseEntity.status(HttpStatus.CREATED).body(enrollment)`. (2) Finish `@GetMapping("/students/{studentId}/enrollments")` to return a `List<Enrollment>` containing only items where `e.getStudentId().equals(studentId)`.',
+    expectedOutput: 'POST /api/enrollments saves an enrollment for student 1; GET /api/students/1/enrollments returns only student 1 courses.',
+    hints: [
+      'In `addEnrollment`: `enrollment.setId(nextId++); enrollments.add(enrollment); return ResponseEntity.status(HttpStatus.CREATED).body(enrollment);`',
+      'In `getByStudent`: loop over `enrollments` and add to `matches` when `e.getStudentId() != null && e.getStudentId().equals(studentId)`.',
+    ],
+    suggestedCommand: 'mvn spring-boot:run',
+    files: [
+      {
+        path: 'schema.sql',
+        name: 'schema.sql',
+        language: 'sql',
+        readOnly: true,
+        content: `-- One Student -> Many Enrollments (Foreign Key)
+CREATE TABLE IF NOT EXISTS students (
+    id BIGINT AUTO_INCREMENT PRIMARY KEY,
+    name VARCHAR(120) NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS enrollments (
+    id BIGINT AUTO_INCREMENT PRIMARY KEY,
+    student_id BIGINT NOT NULL,
+    course_name VARCHAR(120) NOT NULL,
+    FOREIGN KEY (student_id) REFERENCES students(id)
+);
+`,
+      },
+      {
+        path: 'src/main/java/com/javalab/Enrollment.java',
+        name: 'Enrollment.java',
+        language: 'java',
+        content: `package com.javalab;
+
+import jakarta.persistence.*;
+
+@Entity
+public class Enrollment {
+    @Id
+    @GeneratedValue(strategy = GenerationType.IDENTITY)
+    private Long id;
+    private Long studentId;
+    private String courseName;
+
+    public Enrollment() {}
+    public Enrollment(Long id, Long studentId, String courseName) {
+        this.id = id;
+        this.studentId = studentId;
+        this.courseName = courseName;
+    }
+
+    public Long getId() { return id; }
+    public void setId(Long id) { this.id = id; }
+    public Long getStudentId() { return studentId; }
+    public void setStudentId(Long studentId) { this.studentId = studentId; }
+    public String getCourseName() { return courseName; }
+    public void setCourseName(String courseName) { this.courseName = courseName; }
+}
+`,
+      },
+      {
+        path: 'src/main/java/com/javalab/EnrollmentController.java',
+        name: 'EnrollmentController.java',
+        language: 'java',
+        content: `package com.javalab;
+
+import org.springframework.http.*;
+import org.springframework.web.bind.annotation.*;
+import java.util.*;
+
+@RestController
+@RequestMapping("/api")
+public class EnrollmentController {
+    private List<Enrollment> enrollments = new ArrayList<>();
+    private Long nextId = 1L;
+
+    public EnrollmentController() {
+        enrollments.add(new Enrollment(nextId++, 1L, "Java Fundamentals"));
+        enrollments.add(new Enrollment(nextId++, 2L, "Database Design"));
+    }
+
+    @PostMapping("/enrollments")
+    public ResponseEntity<Enrollment> addEnrollment(@RequestBody Enrollment enrollment) {
+        // TODO: Assign id, add to enrollments, and return 201 Created
+        return ResponseEntity.ok(enrollment);
+    }
+
+    @GetMapping("/students/{studentId}/enrollments")
+    public List<Enrollment> getByStudent(@PathVariable Long studentId) {
+        List<Enrollment> matches = new ArrayList<>();
+        // TODO: Filter enrollments belonging to studentId
+        return matches;
+    }
+}
+`,
+      },
+    ],
+    testCases: [
+      {
+        id: 'tc-1',
+        name: 'POST /api/enrollments links course to studentId 1',
+        description: 'Creates new enrollment with HTTP 201',
+        type: 'http',
+        method: 'POST',
+        endpoint: '/api/enrollments',
+        body: { studentId: 1, courseName: 'Spring Boot APIs' },
+        expectedStatus: 201,
+        expectedContains: ['Spring Boot APIs'],
+      },
+      {
+        id: 'tc-2',
+        name: 'GET /api/students/1/enrollments filters by studentId',
+        description: 'Returns student 1 courses and excludes student 2',
+        type: 'http',
+        method: 'GET',
+        endpoint: '/api/students/1/enrollments',
+        expectedStatus: 200,
+        expectedContains: ['Java Fundamentals', 'Spring Boot APIs'],
+      },
+    ],
+    quiz: {
+      question: 'Why does the enrollments table store studentId instead of copying the student name and email?',
+      options: [
+        'To avoid duplicate data and keep one single source of truth via a Foreign Key',
+        'Because MySQL cannot store text in two tables',
+        'To make passwords stronger',
+        'Because JSON does not allow names',
+      ],
+      correctIndex: 0,
+      explanation: 'Storing a foreign key (studentId) prevents stale duplicate data and cleanly links related tables.',
     },
   },
 

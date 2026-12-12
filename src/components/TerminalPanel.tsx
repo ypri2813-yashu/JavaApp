@@ -1,12 +1,23 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Terminal as TerminalIcon, Trash2, ChevronDown, ChevronUp } from 'lucide-react';
+import {
+  Terminal as TerminalIcon,
+  Trash2,
+  ChevronDown,
+  ChevronUp,
+  Maximize2,
+  Minimize2,
+  Copy,
+  Check,
+} from 'lucide-react';
 import type { TerminalLine } from '../types/ide';
 
 interface TerminalPanelProps {
   lines: TerminalLine[];
   cwdLabel: string;
   collapsed: boolean;
+  expanded: boolean;
   onToggleCollapse: () => void;
+  onToggleExpand: () => void;
   onExecuteCommand: (command: string) => void;
   onClear: () => void;
   isBusy: boolean;
@@ -21,7 +32,9 @@ export const TerminalPanel: React.FC<TerminalPanelProps> = ({
   lines,
   cwdLabel,
   collapsed,
+  expanded,
   onToggleCollapse,
+  onToggleExpand,
   onExecuteCommand,
   onClear,
   isBusy,
@@ -30,8 +43,20 @@ export const TerminalPanel: React.FC<TerminalPanelProps> = ({
   const [input, setInput] = useState('');
   const [history, setHistory] = useState<string[]>([]);
   const [histIdx, setHistIdx] = useState(-1);
+  const [copiedOutput, setCopiedOutput] = useState(false);
   const scrollRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
+
+  const handleCopyOutput = async () => {
+    const text = lines.map((l) => l.text).join('\n');
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopiedOutput(true);
+      setTimeout(() => setCopiedOutput(false), 1500);
+    } catch {
+      // ignore clipboard errors
+    }
+  };
 
   useEffect(() => {
     if (scrollRef.current) {
@@ -159,6 +184,16 @@ export const TerminalPanel: React.FC<TerminalPanelProps> = ({
 
           <button
             type="button"
+            onClick={handleCopyOutput}
+            title="Copy terminal output"
+            className="w-6 h-6 rounded flex items-center justify-center hover:opacity-80 cursor-pointer shrink-0"
+            style={{ color: copiedOutput ? '#4ADE80' : '#94A3B8' }}
+          >
+            {copiedOutput ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
+          </button>
+
+          <button
+            type="button"
             onClick={() => {
               onClear();
               requestAnimationFrame(() => inputRef.current?.focus());
@@ -172,8 +207,23 @@ export const TerminalPanel: React.FC<TerminalPanelProps> = ({
 
           <button
             type="button"
+            onClick={onToggleExpand}
+            title={expanded ? 'Compress terminal' : 'Expand terminal'}
+            className="px-1.5 h-6 rounded flex items-center gap-1 text-[11px] hover:opacity-90 cursor-pointer shrink-0 border"
+            style={{
+              backgroundColor: expanded ? '#1E293B' : 'transparent',
+              borderColor: '#273449',
+              color: expanded ? '#7DD3FC' : '#94A3B8',
+            }}
+          >
+            {expanded ? <Minimize2 className="w-3 h-3" /> : <Maximize2 className="w-3 h-3" />}
+            <span className="hidden md:inline">{expanded ? 'Compress' : 'Expand'}</span>
+          </button>
+
+          <button
+            type="button"
             onClick={onToggleCollapse}
-            title={collapsed ? 'Expand terminal' : 'Collapse terminal'}
+            title={collapsed ? 'Open terminal' : 'Hide terminal'}
             className="w-6 h-6 rounded flex items-center justify-center hover:opacity-80 cursor-pointer shrink-0"
             style={{ color: '#94A3B8' }}
           >

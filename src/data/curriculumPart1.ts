@@ -565,11 +565,124 @@ public class AdminUser {
     },
   },
   {
-    id: 'l2-polymorphism-interfaces',
+    id: 'l2-super-keyword',
     levelId: 'level-2',
     levelNumber: 2,
     levelTitle: 'Object-Oriented Programming',
     order: 3,
+    title: 'Using super() & super.method()',
+    subtitle: 'Reuse parent constructors and parent methods cleanly',
+    xp: 105,
+    estimatedMinutes: 12,
+    mode: 'java',
+    previewAppId: 'console',
+    conceptTitle: 'Two Simple Uses of `super`',
+    conceptExplanation:
+      'When a child class extends a parent class, `super` lets the child talk directly to its parent. `super(name)` runs the parent constructor first so the parent sets up its fields. `super.describe()` runs the parent method inside an `@Override` method so you can add extra details without repeating code.',
+    whyItMatters:
+      'In real Spring Boot backends, base classes like `BaseEntity` store `id` and `createdAt`, or `BaseException` stores the error message. Every child class simply calls `super(message)` instead of repeating boilerplate.',
+    analogy:
+      'Think of a CheeseBurger extending Burger: `super("Beef")` tells the main Burger station to grill the base burger first, and then the CheeseBurger adds cheese on top!',
+    codeWalkthrough: [
+      {
+        snippet: 'super(name);',
+        useLabel: 'Run parent constructor',
+        whatItDoes: 'Passes `name` up to `Employee(String name)` so the parent saves `this.name`.',
+        whyNeeded: 'Must be the very first line in the child constructor so the parent part is ready before the child adds its own fields.',
+      },
+      {
+        snippet: '@Override\npublic String describe() {\n    return super.describe() + " | Dept: " + department;\n}',
+        useLabel: 'Extend parent method',
+        whatItDoes: 'Calls the parent `describe()` method (`"Employee: Maya"`) and glues `" | Dept: Engineering"` onto the end.',
+        whyNeeded: 'Lets you customize a parent method without copy-pasting what the parent already wrote.',
+      },
+    ],
+    taskDescription:
+      'In `Manager.java`, finish the constructor by calling `super(name);` on the first line before `this.department = department;`. Then finish `describe()` using `@Override` to return `super.describe() + " | Dept: " + department`. Run `Main.java` to print `"Employee: Maya | Dept: Engineering"`.',
+    expectedOutput: 'Employee: Maya | Dept: Engineering',
+    hints: [
+      'Inside `public Manager(String name, String department)`, write `super(name);` as the first line.',
+      'Inside `describe()`, return `super.describe() + " | Dept: " + department;`.',
+    ],
+    suggestedCommand: 'java Main.java',
+    files: [
+      {
+        path: 'Employee.java',
+        name: 'Employee.java',
+        language: 'java',
+        content: `public class Employee {
+    private String name;
+
+    public Employee(String name) {
+        this.name = name;
+    }
+
+    public String describe() {
+        return "Employee: " + name;
+    }
+}
+`,
+      },
+      {
+        path: 'Manager.java',
+        name: 'Manager.java',
+        language: 'java',
+        content: `public class Manager extends Employee {
+    private String department;
+
+    public Manager(String name, String department) {
+        // TODO: Call super(name); first, then save this.department
+        
+    }
+
+    @Override
+    public String describe() {
+        // TODO: Return super.describe() + " | Dept: " + department
+        return "";
+    }
+}
+`,
+      },
+      {
+        path: 'Main.java',
+        name: 'Main.java',
+        language: 'java',
+        content: `public class Main {
+    public static void main(String[] args) {
+        Manager m = new Manager("Maya", "Engineering");
+        System.out.println(m.describe());
+    }
+}
+`,
+      },
+    ],
+    testCases: [
+      {
+        id: 'tc-1',
+        name: 'Uses super(name) and super.describe()',
+        description: 'Prints Employee: Maya | Dept: Engineering',
+        type: 'stdout',
+        expectedContains: ['Employee: Maya | Dept: Engineering'],
+      },
+    ],
+    quiz: {
+      question: 'Where must `super(...)` appear when calling a parent constructor?',
+      options: [
+        'At the very end of the child constructor',
+        'As the very first line inside the child constructor',
+        'Inside main() only',
+        'Anywhere inside any method',
+      ],
+      correctIndex: 1,
+      explanation: 'Java requires `super(...)` to be the very first statement in a child constructor so parent fields are set up first.',
+    },
+  },
+  {
+    id: 'l2-polymorphism-interfaces',
+    levelId: 'level-2',
+    levelNumber: 2,
+    levelTitle: 'Object-Oriented Programming',
+    order: 4,
     title: 'Polymorphism, Abstraction & Interfaces',
     subtitle: 'Write clean contracts so parts can be swapped',
     xp: 110,

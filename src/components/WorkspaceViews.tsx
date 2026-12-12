@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import {
   CheckCircle2,
+  Circle,
   ArrowRight,
   Award,
   Flame,
@@ -17,6 +18,8 @@ interface ViewsCommonProps {
   progress: UserProgress;
   onOpenLesson: (lessonId: string) => void;
   onOpenProject: (projectId: string) => void;
+  onToggleLessonComplete?: (lessonId: string, xpReward: number) => void;
+  onToggleProjectComplete?: (projectId: string, xpReward: number) => void;
 }
 
 export const DashboardView: React.FC<ViewsCommonProps> = ({
@@ -185,6 +188,8 @@ export const RoadmapView: React.FC<ViewsCommonProps> = ({
   progress,
   onOpenLesson,
   onOpenProject,
+  onToggleLessonComplete,
+  onToggleProjectComplete,
 }) => {
   return (
     <div className="flex-1 overflow-y-auto p-6 md:p-8" style={{ backgroundColor: 'var(--bg-main)' }}>
@@ -192,7 +197,7 @@ export const RoadmapView: React.FC<ViewsCommonProps> = ({
         <div className="space-y-1">
           <h1 className="text-2xl font-bold tracking-tight">Java &amp; Spring Boot Learning Roadmap</h1>
           <p className="text-sm" style={{ color: 'var(--text-secondary)' }}>
-            Follow the 7 progressive levels from core Java syntax to production Spring Boot APIs and real-world projects.
+            Follow the {LEVELS_META.length} progressive levels from core Java syntax and OOP to CRUD drills, AI APIs, and full projects.
           </p>
         </div>
 
@@ -233,28 +238,48 @@ export const RoadmapView: React.FC<ViewsCommonProps> = ({
                   {lessons.map((lesson) => {
                     const done = progress.completedLessons.includes(lesson.id);
                     return (
-                      <button
+                      <div
                         key={lesson.id}
-                        type="button"
+                        role="button"
+                        tabIndex={0}
                         onClick={() => onOpenLesson(lesson.id)}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter' || e.key === ' ') {
+                            e.preventDefault();
+                            onOpenLesson(lesson.id);
+                          }
+                        }}
                         className="p-3 rounded-lg border text-left flex items-center justify-between gap-3 cursor-pointer transition-colors"
                         style={{
                           backgroundColor: 'var(--bg-secondary)',
                           borderColor: done ? 'var(--success)' : 'var(--border-color)',
                         }}
                       >
-                        <div className="min-w-0">
-                          <div className="text-xs font-semibold truncate">{lesson.title}</div>
-                          <div className="text-[11px] truncate" style={{ color: 'var(--text-secondary)' }}>
-                            {lesson.xp} XP · {lesson.estimatedMinutes} min
+                        <div className="flex items-center gap-2.5 min-w-0">
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              onToggleLessonComplete?.(lesson.id, lesson.xp);
+                            }}
+                            title={done ? 'Mark incomplete' : 'Mark complete'}
+                            className="shrink-0 p-0.5 rounded cursor-pointer hover:opacity-80"
+                          >
+                            {done ? (
+                              <CheckCircle2 className="w-4 h-4" style={{ color: 'var(--success)' }} />
+                            ) : (
+                              <Circle className="w-4 h-4 opacity-60" style={{ color: 'var(--text-secondary)' }} />
+                            )}
+                          </button>
+                          <div className="min-w-0">
+                            <div className="text-xs font-semibold truncate">{lesson.title}</div>
+                            <div className="text-[11px] truncate" style={{ color: 'var(--text-secondary)' }}>
+                              {lesson.xp} XP · {lesson.estimatedMinutes} min
+                            </div>
                           </div>
                         </div>
-                        {done ? (
-                          <CheckCircle2 className="w-4 h-4 shrink-0" style={{ color: 'var(--success)' }} />
-                        ) : (
-                          <ArrowRight className="w-3.5 h-3.5 shrink-0 opacity-60" />
-                        )}
-                      </button>
+                        <ArrowRight className="w-3.5 h-3.5 shrink-0 opacity-60" />
+                      </div>
                     );
                   })}
                 </div>
@@ -278,30 +303,50 @@ export const RoadmapView: React.FC<ViewsCommonProps> = ({
               {PROJECTS.map((p) => {
                 const done = progress.completedProjects.includes(p.id);
                 return (
-                  <button
+                  <div
                     key={p.id}
-                    type="button"
+                    role="button"
+                    tabIndex={0}
                     onClick={() => onOpenProject(p.id)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter' || e.key === ' ') {
+                        e.preventDefault();
+                        onOpenProject(p.id);
+                      }
+                    }}
                     className="p-3 rounded-lg border text-left flex items-center justify-between gap-3 cursor-pointer"
                     style={{
                       backgroundColor: 'var(--bg-secondary)',
                       borderColor: done ? 'var(--success)' : 'var(--border-color)',
                     }}
                   >
-                    <div className="min-w-0">
-                      <div className="text-xs font-semibold truncate">
-                        {p.number}. {p.title}
-                      </div>
-                      <div className="text-[11px]" style={{ color: 'var(--text-secondary)' }}>
-                        {p.difficulty} · {p.xp} XP
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          onToggleProjectComplete?.(p.id, p.xp);
+                        }}
+                        title={done ? 'Mark incomplete' : 'Mark complete'}
+                        className="shrink-0 p-0.5 rounded cursor-pointer hover:opacity-80"
+                      >
+                        {done ? (
+                          <CheckCircle2 className="w-4 h-4" style={{ color: 'var(--success)' }} />
+                        ) : (
+                          <Circle className="w-4 h-4 opacity-60" style={{ color: 'var(--text-secondary)' }} />
+                        )}
+                      </button>
+                      <div className="min-w-0">
+                        <div className="text-xs font-semibold truncate">
+                          {p.number}. {p.title}
+                        </div>
+                        <div className="text-[11px]" style={{ color: 'var(--text-secondary)' }}>
+                          {p.difficulty} · {p.xp} XP
+                        </div>
                       </div>
                     </div>
-                    {done ? (
-                      <CheckCircle2 className="w-4 h-4 shrink-0" style={{ color: 'var(--success)' }} />
-                    ) : (
-                      <ArrowRight className="w-3.5 h-3.5 shrink-0 opacity-60" />
-                    )}
-                  </button>
+                    <ArrowRight className="w-3.5 h-3.5 shrink-0 opacity-60" />
+                  </div>
                 );
               })}
             </div>

@@ -15,6 +15,9 @@ import {
   Circle,
   PanelLeftClose,
   PanelLeftOpen,
+  Wrench,
+  ChevronsDownUp,
+  ChevronsUpDown,
 } from 'lucide-react';
 import { ALL_LESSONS, LEVELS_META } from '../data/curriculum';
 import { PROJECTS } from '../data/projects';
@@ -28,6 +31,8 @@ interface LeftSidebarProps {
   onSelectDashboard: () => void;
   onSelectLesson: (lessonId: string) => void;
   onSelectProject: (projectId: string) => void;
+  onToggleLessonComplete: (lessonId: string, xpReward: number) => void;
+  onToggleProjectComplete: (projectId: string, xpReward: number) => void;
   progress: UserProgress;
 }
 
@@ -43,6 +48,7 @@ const LEVEL_ICONS: Record<
   'level-5': Server,
   'level-6': Database,
   'level-7': ShieldCheck,
+  'crud-practice': Wrench,
   projects: FolderGit2,
 };
 
@@ -54,16 +60,32 @@ export const LeftSidebar: React.FC<LeftSidebarProps> = ({
   onSelectDashboard,
   onSelectLesson,
   onSelectProject,
+  onToggleLessonComplete,
+  onToggleProjectComplete,
   progress,
 }) => {
   const [expandedModules, setExpandedModules] = useState<Record<string, boolean>>({
     'level-1': true,
     'level-5': true,
+    'crud-practice': true,
     projects: true,
   });
 
   const toggleModule = (id: string) => {
     setExpandedModules((prev) => ({ ...prev, [id]: !prev[id] }));
+  };
+
+  const anyExpanded =
+    LEVELS_META.some((l) => Boolean(expandedModules[l.id])) ||
+    Boolean(expandedModules['projects']);
+
+  const toggleAllModules = () => {
+    const nextState = !anyExpanded;
+    const map: Record<string, boolean> = { projects: nextState };
+    for (const l of LEVELS_META) {
+      map[l.id] = nextState;
+    }
+    setExpandedModules(map);
   };
 
   if (collapsed) {
@@ -162,17 +184,32 @@ export const LeftSidebar: React.FC<LeftSidebarProps> = ({
           className="text-xs font-semibold tracking-tight"
           style={{ color: 'var(--text-secondary)' }}
         >
-          Curriculum Explorer
+          Topics &amp; Exercises
         </span>
-        <button
-          type="button"
-          onClick={onToggleCollapse}
-          title="Collapse sidebar"
-          className="w-7 h-7 rounded-md flex items-center justify-center cursor-pointer hover:opacity-80"
-          style={{ color: 'var(--text-secondary)' }}
-        >
-          <PanelLeftClose className="w-3.5 h-3.5" />
-        </button>
+        <div className="flex items-center gap-1">
+          <button
+            type="button"
+            onClick={toggleAllModules}
+            title={anyExpanded ? 'Compress all topics' : 'Expand all topics'}
+            className="w-7 h-7 rounded-md flex items-center justify-center cursor-pointer hover:opacity-80"
+            style={{ color: 'var(--text-secondary)' }}
+          >
+            {anyExpanded ? (
+              <ChevronsDownUp className="w-3.5 h-3.5" />
+            ) : (
+              <ChevronsUpDown className="w-3.5 h-3.5" />
+            )}
+          </button>
+          <button
+            type="button"
+            onClick={onToggleCollapse}
+            title="Compress topics sidebar"
+            className="w-7 h-7 rounded-md flex items-center justify-center cursor-pointer hover:opacity-80"
+            style={{ color: 'var(--text-secondary)' }}
+          >
+            <PanelLeftClose className="w-3.5 h-3.5" />
+          </button>
+        </div>
       </div>
 
       {/* Scrollable Tree */}
@@ -238,27 +275,41 @@ export const LeftSidebar: React.FC<LeftSidebarProps> = ({
                     const isDone = progress.completedLessons.includes(lesson.id);
 
                     return (
-                      <button
+                      <div
                         key={lesson.id}
-                        type="button"
-                        onClick={() => onSelectLesson(lesson.id)}
-                        className="w-full px-2.5 py-1.5 rounded-md flex items-center gap-2 text-left text-[12.5px] cursor-pointer transition-colors duration-150"
+                        className="w-full px-2 py-1 rounded-md flex items-center gap-1.5 text-[12.5px] transition-colors duration-150"
                         style={{
                           backgroundColor: isActive ? 'var(--accent-soft)' : 'transparent',
                           color: isActive ? 'var(--accent)' : 'var(--text-secondary)',
                           fontWeight: isActive ? 600 : 400,
                         }}
                       >
-                        {isDone ? (
-                          <CheckCircle2
-                            className="w-3.5 h-3.5 shrink-0"
-                            style={{ color: 'var(--success)' }}
-                          />
-                        ) : (
-                          <Circle className="w-3.5 h-3.5 shrink-0 opacity-50" />
-                        )}
-                        <span className="truncate">{lesson.title}</span>
-                      </button>
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            onToggleLessonComplete(lesson.id, lesson.xp);
+                          }}
+                          title={isDone ? 'Completed (click to toggle)' : 'Mark lesson completed'}
+                          className="p-0.5 rounded cursor-pointer shrink-0 hover:opacity-80"
+                        >
+                          {isDone ? (
+                            <CheckCircle2
+                              className="w-3.5 h-3.5 shrink-0"
+                              style={{ color: 'var(--success)' }}
+                            />
+                          ) : (
+                            <Circle className="w-3.5 h-3.5 shrink-0 opacity-65" />
+                          )}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => onSelectLesson(lesson.id)}
+                          className="flex-1 min-w-0 text-left truncate cursor-pointer py-0.5"
+                        >
+                          {lesson.title}
+                        </button>
+                      </div>
                     );
                   })}
                 </div>
@@ -304,29 +355,41 @@ export const LeftSidebar: React.FC<LeftSidebarProps> = ({
                   activeItemType === 'project' && activeItemId === proj.id;
                 const isDone = progress.completedProjects.includes(proj.id);
                 return (
-                  <button
+                  <div
                     key={proj.id}
-                    type="button"
-                    onClick={() => onSelectProject(proj.id)}
-                    className="w-full px-2.5 py-1.5 rounded-md flex items-center gap-2 text-left text-[12.5px] cursor-pointer transition-colors duration-150"
+                    className="w-full px-2 py-1 rounded-md flex items-center gap-1.5 text-[12.5px] transition-colors duration-150"
                     style={{
                       backgroundColor: isActive ? 'var(--accent-soft)' : 'transparent',
                       color: isActive ? 'var(--accent)' : 'var(--text-secondary)',
                       fontWeight: isActive ? 600 : 400,
                     }}
                   >
-                    {isDone ? (
-                      <CheckCircle2
-                        className="w-3.5 h-3.5 shrink-0"
-                        style={{ color: 'var(--success)' }}
-                      />
-                    ) : (
-                      <Circle className="w-3.5 h-3.5 shrink-0 opacity-50" />
-                    )}
-                    <span className="truncate">
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        onToggleProjectComplete(proj.id, proj.xp);
+                      }}
+                      title={isDone ? 'Completed (click to toggle)' : 'Mark project completed'}
+                      className="p-0.5 rounded cursor-pointer shrink-0 hover:opacity-80"
+                    >
+                      {isDone ? (
+                        <CheckCircle2
+                          className="w-3.5 h-3.5 shrink-0"
+                          style={{ color: 'var(--success)' }}
+                        />
+                      ) : (
+                        <Circle className="w-3.5 h-3.5 shrink-0 opacity-65" />
+                      )}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => onSelectProject(proj.id)}
+                      className="flex-1 min-w-0 text-left truncate cursor-pointer py-0.5"
+                    >
                       {proj.number}. {proj.title}
-                    </span>
-                  </button>
+                    </button>
+                  </div>
                 );
               })}
             </div>

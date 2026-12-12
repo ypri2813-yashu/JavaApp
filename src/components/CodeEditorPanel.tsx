@@ -22,6 +22,11 @@ import {
   ChevronDown,
   Database,
   FileText,
+  Maximize2,
+  Minimize2,
+  PanelLeftClose,
+  ChevronsDownUp,
+  ChevronsUpDown,
 } from 'lucide-react';
 import type { DiagnosticItem, ProjectFile, ThemeMode } from '../types/ide';
 
@@ -433,6 +438,8 @@ interface CodeEditorPanelProps {
   mode: 'java' | 'spring-boot' | 'http-concept' | 'sql';
   serverRunning: boolean;
   isBusy: boolean;
+  focusMode: boolean;
+  onToggleFocusMode: () => void;
   onSelectFile: (path: string) => void;
   onChangeFile: (path: string, content: string) => void;
   onCreateFile: (file: ProjectFile) => void;
@@ -454,6 +461,8 @@ export const CodeEditorPanel: React.FC<CodeEditorPanelProps> = ({
   mode,
   serverRunning,
   isBusy,
+  focusMode,
+  onToggleFocusMode,
   onSelectFile,
   onChangeFile,
   onCreateFile,
@@ -466,6 +475,12 @@ export const CodeEditorPanel: React.FC<CodeEditorPanelProps> = ({
   onReset,
 }) => {
   const editorRef = useRef<monaco.editor.IStandaloneCodeEditor | null>(null);
+  const onSaveRef = useRef(onSave);
+  const onRunRef = useRef(onRun);
+  const onRunTestsRef = useRef(onRunTests);
+  onSaveRef.current = onSave;
+  onRunRef.current = onRun;
+  onRunTestsRef.current = onRunTests;
   const activeFile = files.find((f) => f.path === activeFilePath) || files[0];
 
   const [explorerOpen, setExplorerOpen] = useState(true);
@@ -496,6 +511,24 @@ export const CodeEditorPanel: React.FC<CodeEditorPanelProps> = ({
     });
     return entries;
   }, [files]);
+
+  const allFoldersCollapsed = useMemo(() => {
+    const nonRoot = groupedFolders.filter(([f]) => f !== '/');
+    return nonRoot.length > 0 && nonRoot.every(([f]) => Boolean(collapsedFolders[f]));
+  }, [groupedFolders, collapsedFolders]);
+
+  const toggleAllFolders = () => {
+    const nextState = !allFoldersCollapsed;
+    const next: Record<string, boolean> = {};
+    for (const [f] of groupedFolders) {
+      if (f !== '/') next[f] = nextState;
+    }
+    setCollapsedFolders(next);
+  };
+
+  useEffect(() => {
+    setExplorerOpen(!focusMode);
+  }, [focusMode]);
 
   // Focus editor cleanly when switching file tabs
   useEffect(() => {
@@ -675,8 +708,8 @@ export const CodeEditorPanel: React.FC<CodeEditorPanelProps> = ({
           <button
             type="button"
             onClick={onSave}
-            title="Save files (Ctrl+S)"
-            className="h-7 px-2 rounded-md border text-xs font-medium flex items-center gap-1 whitespace-nowrap cursor-pointer"
+            title="Save files (Ctrl/Cmd+S)"
+            className="h-7 px-2 rounded-md border text-xs font-medium flex items-center gap-1 whitespace-nowrap cursor-pointer transition-all duration-100 active:scale-[0.98]"
             style={{
               backgroundColor: 'var(--bg-panel)',
               borderColor: 'var(--border-color)',
@@ -691,7 +724,7 @@ export const CodeEditorPanel: React.FC<CodeEditorPanelProps> = ({
             type="button"
             onClick={onReset}
             title="Reset starter code"
-            className="h-7 px-2 rounded-md border text-xs font-medium flex items-center gap-1 whitespace-nowrap cursor-pointer"
+            className="h-7 px-2 rounded-md border text-xs font-medium flex items-center gap-1 whitespace-nowrap cursor-pointer transition-all duration-100 active:scale-[0.98]"
             style={{
               backgroundColor: 'var(--bg-panel)',
               borderColor: 'var(--border-color)',
@@ -706,7 +739,8 @@ export const CodeEditorPanel: React.FC<CodeEditorPanelProps> = ({
             type="button"
             onClick={onRunTests}
             disabled={isBusy}
-            className="h-7 px-2.5 rounded-md border text-xs font-semibold flex items-center gap-1.5 whitespace-nowrap cursor-pointer disabled:opacity-50"
+            title="Run automated tests (Ctrl/Cmd+Shift+Enter)"
+            className="h-7 px-2.5 rounded-md border text-xs font-semibold flex items-center gap-1.5 whitespace-nowrap cursor-pointer disabled:opacity-50 transition-all duration-100 active:scale-[0.98]"
             style={{
               backgroundColor: 'var(--bg-panel)',
               borderColor: 'var(--border-color)',
@@ -721,7 +755,7 @@ export const CodeEditorPanel: React.FC<CodeEditorPanelProps> = ({
             <button
               type="button"
               onClick={onStopServer}
-              className="h-7 px-2.5 rounded-md border text-xs font-semibold flex items-center gap-1 whitespace-nowrap cursor-pointer"
+              className="h-7 px-2.5 rounded-md border text-xs font-semibold flex items-center gap-1 whitespace-nowrap cursor-pointer transition-all duration-100 active:scale-[0.98]"
               style={{
                 backgroundColor: 'var(--error-soft)',
                 borderColor: 'var(--error)',
@@ -735,9 +769,25 @@ export const CodeEditorPanel: React.FC<CodeEditorPanelProps> = ({
 
           <button
             type="button"
+            onClick={onToggleFocusMode}
+            title={focusMode ? 'Compress code view (restore panels)' : 'Expand code view (compress panels)'}
+            className="h-7 px-2 rounded-md border text-xs font-medium flex items-center gap-1 whitespace-nowrap cursor-pointer transition-all duration-100 active:scale-[0.98]"
+            style={{
+              backgroundColor: focusMode ? 'var(--accent-soft)' : 'var(--bg-panel)',
+              borderColor: 'var(--border-color)',
+              color: focusMode ? 'var(--accent)' : 'var(--text-secondary)',
+            }}
+          >
+            {focusMode ? <Minimize2 className="w-3.5 h-3.5" /> : <Maximize2 className="w-3.5 h-3.5" />}
+            <span className="hidden xl:inline">{focusMode ? 'Compress' : 'Expand'}</span>
+          </button>
+
+          <button
+            type="button"
             onClick={onRun}
             disabled={isBusy}
-            className="h-7 px-3 rounded-md text-xs font-semibold text-white flex items-center gap-1.5 whitespace-nowrap cursor-pointer disabled:opacity-50"
+            title="Run / Compile (Ctrl/Cmd+Enter)"
+            className="h-7 px-3 rounded-md text-xs font-semibold text-white flex items-center gap-1.5 whitespace-nowrap cursor-pointer disabled:opacity-50 transition-all duration-100 active:scale-[0.98] hover:brightness-110"
             style={{ backgroundColor: 'var(--accent)' }}
           >
             <Play className="w-3.5 h-3.5 fill-current" />
@@ -766,32 +816,58 @@ export const CodeEditorPanel: React.FC<CodeEditorPanelProps> = ({
             }}
           >
             <div
-              className="h-8 px-2.5 border-b flex items-center justify-between gap-1 shrink-0"
+              className="h-8 px-2 border-b flex items-center justify-between gap-1 shrink-0"
               style={{ borderColor: 'var(--border-color)' }}
             >
               <span
-                className="text-[11px] font-bold uppercase tracking-wider"
+                className="text-[11px] font-bold uppercase tracking-wider truncate"
                 style={{ color: 'var(--text-secondary)' }}
               >
                 Project Files
               </span>
-              <button
-                type="button"
-                onClick={() => {
-                  setCreatingNew((c) => !c);
-                  setCreateError('');
-                  setNewFileTemplate(mode === 'sql' ? 'sql' : 'class');
-                }}
-                title="New File"
-                className="px-1.5 py-0.5 rounded text-[11px] font-semibold flex items-center gap-1 cursor-pointer"
-                style={{
-                  backgroundColor: 'var(--accent-soft)',
-                  color: 'var(--accent)',
-                }}
-              >
-                <FilePlus className="w-3 h-3" />
-                <span>New</span>
-              </button>
+              <div className="flex items-center gap-0.5 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setCreatingNew((c) => !c);
+                    setCreateError('');
+                    setNewFileTemplate(mode === 'sql' ? 'sql' : 'class');
+                  }}
+                  title="New File"
+                  className="px-1.5 py-0.5 rounded text-[11px] font-semibold flex items-center gap-1 cursor-pointer"
+                  style={{
+                    backgroundColor: 'var(--accent-soft)',
+                    color: 'var(--accent)',
+                  }}
+                >
+                  <FilePlus className="w-3 h-3" />
+                  <span>New</span>
+                </button>
+                {groupedFolders.some(([f]) => f !== '/') && (
+                  <button
+                    type="button"
+                    onClick={toggleAllFolders}
+                    title={allFoldersCollapsed ? 'Expand all folders' : 'Compress all folders'}
+                    className="p-1 rounded cursor-pointer hover:opacity-80"
+                    style={{ color: 'var(--text-secondary)' }}
+                  >
+                    {allFoldersCollapsed ? (
+                      <ChevronsUpDown className="w-3 h-3" />
+                    ) : (
+                      <ChevronsDownUp className="w-3 h-3" />
+                    )}
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => setExplorerOpen(false)}
+                  title="Compress Project Files panel"
+                  className="p-1 rounded cursor-pointer hover:opacity-80"
+                  style={{ color: 'var(--text-secondary)' }}
+                >
+                  <PanelLeftClose className="w-3 h-3" />
+                </button>
+              </div>
             </div>
 
             {/* Inline New File Form */}
@@ -1061,8 +1137,17 @@ export const CodeEditorPanel: React.FC<CodeEditorPanelProps> = ({
               onMount={(editor) => {
                 editorRef.current = editor;
                 editor.addCommand(monaco.KeyMod.CtrlCmd | monaco.KeyCode.KeyS, () => {
-                  onSave();
+                  onSaveRef.current();
                 });
+                editor.addCommand(monaco.KeyMod.CtrlCmd | monaco.KeyCode.Enter, () => {
+                  onRunRef.current();
+                });
+                editor.addCommand(
+                  monaco.KeyMod.CtrlCmd | monaco.KeyMod.Shift | monaco.KeyCode.Enter,
+                  () => {
+                    onRunTestsRef.current();
+                  }
+                );
                 editor.focus();
               }}
               onChange={(val) => {

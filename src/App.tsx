@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { PanelLeftOpen, PanelRightOpen, X } from 'lucide-react';
+import { PanelLeftOpen, PanelRightOpen, X, CheckCircle2, AlertCircle, Info } from 'lucide-react';
 import { TopNav } from './components/TopNav';
 import { LeftSidebar } from './components/LeftSidebar';
 import { InstructionsPanel } from './components/InstructionsPanel';
@@ -89,6 +89,13 @@ export default function App() {
   const [instructionsCollapsed, setInstructionsCollapsed] = useState(false);
   const [previewCollapsed, setPreviewCollapsed] = useState(false);
   const [terminalCollapsed, setTerminalCollapsed] = useState(false);
+  const [terminalExpanded, setTerminalExpanded] = useState(false);
+  const [focusMode, setFocusMode] = useState(false);
+  const preFocusRef = useRef<{
+    sidebarCollapsed: boolean;
+    instructionsCollapsed: boolean;
+    previewCollapsed: boolean;
+  } | null>(null);
 
   const [instructionsWidth, setInstructionsWidth] = useState(330);
   const [previewWidth, setPreviewWidth] = useState(360);
@@ -107,6 +114,18 @@ export default function App() {
   const [stdinValue, setStdinValue] = useState('');
   const [isBusy, setIsBusy] = useState(false);
   const [profileOpen, setProfileOpen] = useState(false);
+  const [toast, setToast] = useState<{
+    id: number;
+    kind: 'success' | 'error' | 'info';
+    message: string;
+  } | null>(null);
+  const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const showToast = useCallback((kind: 'success' | 'error' | 'info', message: string) => {
+    if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+    setToast({ id: Date.now(), kind, message });
+    toastTimerRef.current = setTimeout(() => setToast(null), 2600);
+  }, []);
 
   const [terminalLines, setTerminalLines] = useState<TerminalLine[]>([
     {
@@ -223,6 +242,34 @@ export default function App() {
   );
 
   // Badge evaluation helper
+  const computeBadges = useCallback((next: UserProgress): string[] => {
+    const badges = new Set(next.earnedBadges);
+    if (next.completedLessons.length >= 1) badges.add('first-compile');
+    if (
+      ALL_LESSONS.filter((l) => l.levelId === 'level-2').every((l) =>
+        next.completedLessons.includes(l.id)
+      )
+    ) {
+      badges.add('oop-architect');
+    }
+    if (
+      ALL_LESSONS.filter((l) => l.levelId === 'level-5' && next.completedLessons.includes(l.id))
+        .length >= 2
+    ) {
+      badges.add('spring-ignition');
+    }
+    if (
+      ALL_LESSONS.filter((l) => l.levelId === 'level-6').every((l) =>
+        next.completedLessons.includes(l.id)
+      )
+    ) {
+      badges.add('data-persistence');
+    }
+    if (next.completedProjects.length >= 1) badges.add('fullstack-builder');
+    if (next.completedQuizzes.length >= 5) badges.add('quiz-scholar');
+    return [...badges];
+  }, []);
+
   const awardCompletion = useCallback(
     (kind: 'lesson' | 'project' | 'quiz', id: string, xpReward: number) => {
       setProgress((prev) => {
@@ -237,37 +284,58 @@ export default function App() {
           next.completedQuizzes = [...next.completedQuizzes, id];
           next.xp += xpReward;
         }
-
-        const badges = new Set(next.earnedBadges);
-        if (next.completedLessons.length >= 1) badges.add('first-compile');
-        if (
-          ALL_LESSONS.filter((l) => l.levelId === 'level-2').every((l) =>
-            next.completedLessons.includes(l.id)
-          )
-        ) {
-          badges.add('oop-architect');
-        }
-        if (
-          ALL_LESSONS.filter((l) => l.levelId === 'level-5' && next.completedLessons.includes(l.id))
-            .length >= 2
-        ) {
-          badges.add('spring-ignition');
-        }
-        if (
-          ALL_LESSONS.filter((l) => l.levelId === 'level-6').every((l) =>
-            next.completedLessons.includes(l.id)
-          )
-        ) {
-          badges.add('data-persistence');
-        }
-        if (next.completedProjects.length >= 1) badges.add('fullstack-builder');
-        if (next.completedQuizzes.length >= 5) badges.add('quiz-scholar');
-        next.earnedBadges = [...badges];
+        next.earnedBadges = computeBadges(next);
         return next;
       });
     },
-    []
+    [computeBadges]
   );
+
+  const toggleCompletion = useCallback(
+    (kind: 'lesson' | 'project', id: string, xpReward: number) => {
+      setProgress((prev) => {
+        const next = { ...prev };
+        if (kind === 'lesson') {
+          const exists = next.completedLessons.includes(id);
+          next.completedLessons = exists
+            ? next.completedLessons.filter((item) => item !== id)
+            : [...next.completedLessons, id];
+          next.xp = exists ? Math.max(0, next.xp - xpReward) : next.xp + xpReward;
+        } else {
+          const exists = next.completedProjects.includes(id);
+          next.completedProjects = exists
+            ? next.completedProjects.filter((item) => item !== id)
+            : [...next.completedProjects, id];
+          next.xp = exists ? Math.max(0, next.xp - xpReward) : next.xp + xpReward;
+        }
+        next.earnedBadges = computeBadges(next);
+        return next;
+      });
+    },
+    [computeBadges]
+  );
+
+  const handleToggleFocusMode = useCallback(() => {
+    setFocusMode((prev) => {
+      if (!prev) {
+        preFocusRef.current = {
+          sidebarCollapsed,
+          instructionsCollapsed,
+          previewCollapsed,
+        };
+        setSidebarCollapsed(true);
+        setInstructionsCollapsed(true);
+        setPreviewCollapsed(true);
+        return true;
+      } else {
+        const saved = preFocusRef.current;
+        setSidebarCollapsed(saved?.sidebarCollapsed ?? false);
+        setInstructionsCollapsed(saved?.instructionsCollapsed ?? false);
+        setPreviewCollapsed(saved?.previewCollapsed ?? false);
+        return false;
+      }
+    });
+  }, [sidebarCollapsed, instructionsCollapsed, previewCollapsed]);
 
   const handleSaveFiles = useCallback(async () => {
     await fetch('/api/workspace/save', {
@@ -277,7 +345,8 @@ export default function App() {
     });
     setDirtyFiles({});
     appendTerminal([{ type: 'info', text: `Saved ${files.length} workspace file(s).` }]);
-  }, [sessionId, activeItemId, files, appendTerminal]);
+    showToast('info', `Saved ${files.length} file(s)`);
+  }, [sessionId, activeItemId, files, appendTerminal, showToast]);
 
   const handleCreateFile = useCallback(
     async (newFile: ProjectFile) => {
@@ -397,6 +466,10 @@ export default function App() {
             text: data.success ? data.stdout : data.stderr,
           },
         ]);
+        showToast(
+          data.success ? 'success' : 'error',
+          data.success ? 'Spring Boot running on :8080' : 'Spring Boot startup failed'
+        );
       } else if (activeMode === 'sql') {
         const res = await fetch('/api/execute/test', {
           method: 'POST',
@@ -419,6 +492,7 @@ export default function App() {
             text: data.success ? data.stdout : `${data.stdout}\n${data.stderr}`.trim(),
           },
         ]);
+        showToast(data.success ? 'success' : 'error', data.success ? 'SQL queries passed' : 'SQL check failed');
       } else {
         const res = await fetch('/api/execute/java', {
           method: 'POST',
@@ -438,11 +512,15 @@ export default function App() {
               : data.stderr,
           },
         ]);
+        showToast(
+          data.success ? 'success' : 'error',
+          data.success ? `Executed in ${data.runTimeMs}ms` : 'Java compilation or runtime error'
+        );
       }
     } finally {
       setIsBusy(false);
     }
-  }, [activeMode, sessionId, activeItemId, files, stdinValue, activeTestCases, appendTerminal]);
+  }, [activeMode, sessionId, activeItemId, files, stdinValue, activeTestCases, appendTerminal, showToast]);
 
   const handleStopServer = useCallback(async () => {
     await fetch('/api/execute/spring/stop', {
@@ -488,9 +566,13 @@ export default function App() {
       if (data.success) {
         if (currentLesson) {
           awardCompletion('lesson', currentLesson.id, currentLesson.xp);
+          showToast('success', `All tests passed! +${currentLesson.xp} XP`);
         } else if (currentProject) {
           awardCompletion('project', currentProject.id, currentProject.xp);
+          showToast('success', `Project tests passed! +${currentProject.xp} XP`);
         }
+      } else {
+        showToast('error', 'Some test assertions failed — check Test Cases');
       }
     } finally {
       setIsBusy(false);
@@ -505,6 +587,7 @@ export default function App() {
     currentProject,
     awardCompletion,
     appendTerminal,
+    showToast,
   ]);
 
   const handleTerminalCommand = useCallback(
@@ -572,31 +655,74 @@ export default function App() {
 
   const sendSandboxRequest = useCallback(
     async (
-      method: 'GET' | 'POST' | 'PUT' | 'DELETE',
+      method: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE',
       targetPath: string,
       body?: unknown,
       headers: Record<string, string> = {}
     ) => {
       const cleanPath = targetPath.startsWith('/') ? targetPath : `/${targetPath}`;
+      const isFormData = typeof FormData !== 'undefined' && body instanceof FormData;
+      const reqHeaders: Record<string, string> = { ...headers };
+      const hasBodyMethod = method === 'POST' || method === 'PUT' || method === 'PATCH';
+      if (!isFormData && hasBodyMethod) {
+        reqHeaders['Content-Type'] = reqHeaders['Content-Type'] || 'application/json';
+      }
+
       const res = await fetch(
         `/api/sandbox/${encodeURIComponent(sessionId)}/${encodeURIComponent(activeItemId)}${cleanPath}`,
         {
           method,
-          headers: {
-            'Content-Type': 'application/json',
-            ...headers,
-          },
-          body: method === 'POST' || method === 'PUT' ? JSON.stringify(body ?? {}) : undefined,
+          headers: reqHeaders,
+          body: hasBodyMethod
+            ? isFormData
+              ? (body as FormData)
+              : JSON.stringify(body ?? {})
+            : undefined,
         }
       );
       const latencyMs = Number(res.headers.get('X-JavaLab-Latency-Ms') || 0);
       const logLine = res.headers.get('X-JavaLab-Log');
+      const contentType = res.headers.get('content-type') || 'application/json';
+      const respHeaders: Record<string, string> = {};
+      res.headers.forEach((value, key) => {
+        if (!key.toLowerCase().startsWith('x-javalab-')) {
+          respHeaders[key] = value;
+        }
+      });
+
       let data: unknown = null;
-      try {
-        data = await res.json();
-      } catch {
-        data = null;
+      let blobUrl: string | undefined;
+      let textPreview: string | undefined;
+      let sizeBytes = 0;
+
+      if (contentType.includes('application/json')) {
+        try {
+          const rawText = await res.text();
+          sizeBytes = new TextEncoder().encode(rawText).length;
+          data = rawText ? JSON.parse(rawText) : null;
+        } catch {
+          data = null;
+        }
+      } else {
+        try {
+          const blob = await res.blob();
+          sizeBytes = blob.size;
+          blobUrl = URL.createObjectURL(blob);
+          if (
+            contentType.startsWith('text/') ||
+            contentType.includes('svg') ||
+            contentType.includes('xml')
+          ) {
+            textPreview = await blob.text();
+            data = textPreview;
+          } else {
+            data = `[Binary payload: ${blob.size} bytes (${contentType})]`;
+          }
+        } catch {
+          data = null;
+        }
       }
+
       if (logLine) {
         appendTerminal([
           {
@@ -605,10 +731,40 @@ export default function App() {
           },
         ]);
       }
-      return { status: res.status, data, latencyMs };
+      return {
+        status: res.status,
+        data,
+        latencyMs,
+        contentType,
+        blobUrl,
+        textPreview,
+        headers: respHeaders,
+        sizeBytes,
+      };
     },
     [sessionId, activeItemId, appendTerminal]
   );
+
+  // Global IDE keyboard shortcuts (Ctrl/Cmd+S, Ctrl/Cmd+Enter, Ctrl/Cmd+Shift+Enter)
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (!(e.metaKey || e.ctrlKey) || workspaceMode === 'dashboard' || activeNav !== 'workspace') {
+        return;
+      }
+      if (e.key.toLowerCase() === 's') {
+        e.preventDefault();
+        handleSaveFiles();
+      } else if (e.key === 'Enter' && e.shiftKey) {
+        e.preventDefault();
+        if (!isBusy) handleRunTests();
+      } else if (e.key === 'Enter') {
+        e.preventDefault();
+        if (!isBusy) handleRunCode();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [workspaceMode, activeNav, isBusy, handleSaveFiles, handleRunCode, handleRunTests]);
 
   // Drag resize handlers for IDE panels
   const draggingRef = useRef<'left' | 'right' | 'bottom' | null>(null);
@@ -704,7 +860,10 @@ export default function App() {
         {/* Global Left Curriculum Sidebar */}
         <LeftSidebar
           collapsed={sidebarCollapsed}
-          onToggleCollapse={() => setSidebarCollapsed((c) => !c)}
+          onToggleCollapse={() => {
+            setSidebarCollapsed((c) => !c);
+            setFocusMode(false);
+          }}
           activeItemType={
             activeNav === 'workspace' ? workspaceMode : 'dashboard'
           }
@@ -715,6 +874,8 @@ export default function App() {
           }}
           onSelectLesson={openLessonInWorkspace}
           onSelectProject={openProjectInWorkspace}
+          onToggleLessonComplete={(lid, xp) => toggleCompletion('lesson', lid, xp)}
+          onToggleProjectComplete={(pid, xp) => toggleCompletion('project', pid, xp)}
           progress={progress}
         />
 
@@ -724,6 +885,8 @@ export default function App() {
             progress={progress}
             onOpenLesson={openLessonInWorkspace}
             onOpenProject={openProjectInWorkspace}
+            onToggleLessonComplete={(lid, xp) => toggleCompletion('lesson', lid, xp)}
+            onToggleProjectComplete={(pid, xp) => toggleCompletion('project', pid, xp)}
           />
         )}
 
@@ -764,7 +927,10 @@ export default function App() {
               >
                 <button
                   type="button"
-                  onClick={() => setInstructionsCollapsed(false)}
+                  onClick={() => {
+                    setInstructionsCollapsed(false);
+                    setFocusMode(false);
+                  }}
                   title="Expand instructions"
                   className="w-7 h-7 rounded flex items-center justify-center cursor-pointer"
                   style={{ color: 'var(--text-secondary)' }}
@@ -810,6 +976,13 @@ export default function App() {
                     onPrev={handlePrev}
                     onNext={handleNext}
                     onRunTests={handleRunTests}
+                    onToggleComplete={() => {
+                      if (currentLesson) {
+                        toggleCompletion('lesson', currentLesson.id, currentLesson.xp);
+                      } else if (currentProject) {
+                        toggleCompletion('project', currentProject.id, currentProject.xp);
+                      }
+                    }}
                     onCollapse={() => setInstructionsCollapsed(true)}
                     isRunningTests={isBusy}
                   />
@@ -835,6 +1008,8 @@ export default function App() {
                   mode={activeMode}
                   serverRunning={serverRunning}
                   isBusy={isBusy}
+                  focusMode={focusMode}
+                  onToggleFocusMode={handleToggleFocusMode}
                   onSelectFile={setActiveFilePath}
                   onChangeFile={(filePath, content) => {
                     setFiles((prev) =>
@@ -857,20 +1032,34 @@ export default function App() {
                 <div
                   role="separator"
                   aria-orientation="horizontal"
-                  onMouseDown={() => (draggingRef.current = 'bottom')}
+                  onMouseDown={() => {
+                    setTerminalExpanded(false);
+                    draggingRef.current = 'bottom';
+                  }}
                   className="h-1 cursor-row-resize shrink-0 hover:bg-blue-500/40 transition-colors"
                 />
               )}
 
               <div
-                style={{ height: terminalCollapsed ? 37 : terminalHeight }}
-                className="shrink-0 overflow-hidden"
+                style={{
+                  height: terminalCollapsed
+                    ? 37
+                    : terminalExpanded
+                    ? Math.min(460, Math.round((typeof window !== 'undefined' ? window.innerHeight : 800) * 0.52))
+                    : terminalHeight,
+                }}
+                className="shrink-0 overflow-hidden transition-[height] duration-150"
               >
                 <TerminalPanel
                   lines={terminalLines}
                   cwdLabel={`/workspace/${activeItemId}`}
                   collapsed={terminalCollapsed}
+                  expanded={terminalExpanded}
                   onToggleCollapse={() => setTerminalCollapsed((c) => !c)}
+                  onToggleExpand={() => {
+                    setTerminalCollapsed(false);
+                    setTerminalExpanded((e) => !e);
+                  }}
                   onExecuteCommand={handleTerminalCommand}
                   onClear={() => setTerminalLines([])}
                   isBusy={isBusy}
@@ -890,7 +1079,10 @@ export default function App() {
               >
                 <button
                   type="button"
-                  onClick={() => setPreviewCollapsed(false)}
+                  onClick={() => {
+                    setPreviewCollapsed(false);
+                    setFocusMode(false);
+                  }}
                   title="Expand live preview"
                   className="w-7 h-7 rounded flex items-center justify-center cursor-pointer"
                   style={{ color: 'var(--text-secondary)' }}
@@ -999,6 +1191,36 @@ export default function App() {
               View Full Progress &amp; Certificates
             </button>
           </div>
+        </div>
+      )}
+
+      {/* Non-intrusive Workspace Toast Feedback */}
+      {toast && (
+        <div
+          key={toast.id}
+          role="status"
+          aria-live="polite"
+          className="javalab-toast fixed bottom-4 right-4 z-50 px-3.5 py-2 rounded-lg border shadow-lg flex items-center gap-2 text-xs font-medium pointer-events-auto"
+          style={{
+            backgroundColor: 'var(--bg-panel)',
+            borderColor:
+              toast.kind === 'success'
+                ? 'var(--success)'
+                : toast.kind === 'error'
+                ? 'var(--error)'
+                : 'var(--border-color)',
+            color:
+              toast.kind === 'success'
+                ? 'var(--success)'
+                : toast.kind === 'error'
+                ? 'var(--error)'
+                : 'var(--text-primary)',
+          }}
+        >
+          {toast.kind === 'success' && <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />}
+          {toast.kind === 'error' && <AlertCircle className="w-3.5 h-3.5 shrink-0" />}
+          {toast.kind === 'info' && <Info className="w-3.5 h-3.5 shrink-0" style={{ color: 'var(--accent)' }} />}
+          <span>{toast.message}</span>
         </div>
       )}
     </div>

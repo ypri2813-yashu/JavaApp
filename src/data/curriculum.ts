@@ -1,8 +1,13 @@
 import { CURRICULUM_PART_1 } from './curriculumPart1';
 import { CURRICULUM_PART_2 } from './curriculumPart2';
+import { CRUD_AND_AI_LESSONS } from './crudExercises';
 import type { LessonItem, SidebarCategory } from '../types/ide';
 
-export const ALL_LESSONS: LessonItem[] = [...CURRICULUM_PART_1, ...CURRICULUM_PART_2];
+export const ALL_LESSONS: LessonItem[] = [
+  ...CURRICULUM_PART_1,
+  ...CURRICULUM_PART_2,
+  ...CRUD_AND_AI_LESSONS,
+];
 
 export interface LevelMeta {
   id: SidebarCategory;
@@ -24,8 +29,8 @@ export const LEVELS_META: LevelMeta[] = [
     id: 'level-2',
     number: 2,
     title: 'Object-Oriented Programming',
-    subtitle: 'Classes, constructors, inheritance, encapsulation & interfaces',
-    topics: ['Classes & Constructors', 'Encapsulation & Inheritance', 'Polymorphism & Interfaces'],
+    subtitle: 'Classes, constructors, super(), inheritance, encapsulation & interfaces',
+    topics: ['Classes & Constructors', 'Encapsulation & Inheritance', 'super() & super.method()', 'Polymorphism & Interfaces'],
   },
   {
     id: 'level-3',
@@ -38,22 +43,22 @@ export const LEVELS_META: LevelMeta[] = [
     id: 'level-4',
     number: 4,
     title: 'Backend Foundations',
-    subtitle: 'Client-server architecture, HTTP verbs, JSON & status codes',
-    topics: ['Client-Server & HTTP', 'REST Verbs & API Testing'],
+    subtitle: 'Client-server architecture, HTTP verbs, JSON, status codes & Postman',
+    topics: ['Client-Server & HTTP', 'REST Verbs & API Testing', 'Postman Workflow & Headers'],
   },
   {
     id: 'level-5',
     number: 5,
     title: 'Spring Boot',
-    subtitle: 'Controllers, mappings, dependency injection, services & repositories',
-    topics: ['@RestController & @GetMapping', '@PostMapping & @RequestBody', '@PutMapping & @DeleteMapping', '@Service & @Repository DI'],
+    subtitle: 'Controllers, DI, multipart uploads, global errors & CORS config',
+    topics: ['@RestController & CRUD Mappings', '@Service & @Repository DI', 'multipart/form-data Upload & Fetch', '@RestControllerAdvice Errors', 'CORS & application.properties'],
   },
   {
     id: 'level-6',
     number: 6,
     title: 'Database Integration',
-    subtitle: 'MySQL queries, JDBC & Spring Data JPA entities',
-    topics: ['MySQL & SQL Queries', 'Spring Data JPA CRUD'],
+    subtitle: 'MySQL queries, Spring Data JPA entities & foreign-key relationships',
+    topics: ['MySQL & SQL Queries', 'Spring Data JPA CRUD', 'Foreign Keys & @ManyToOne'],
   },
   {
     id: 'level-7',
@@ -61,6 +66,13 @@ export const LEVELS_META: LevelMeta[] = [
     title: 'Advanced Backend',
     subtitle: 'DTO validation, global exceptions, BCrypt security & JWT',
     topics: ['DTOs & @Valid Validation', 'Spring Security & JWT'],
+  },
+  {
+    id: 'crud-practice',
+    number: 8,
+    title: 'CRUD Drills & AI API',
+    subtitle: '10 CRUD drills + Gemini AI backend + real multipart file storage',
+    topics: ['CRUD Basics (1-3)', 'Layers, DTOs & Validation (4-6)', 'MySQL, JPA & Pagination (7-10)', 'AI API & Multipart Files'],
   },
 ];
 

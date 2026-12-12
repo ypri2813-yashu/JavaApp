@@ -11,6 +11,7 @@ export type SidebarCategory =
   | 'level-5'
   | 'level-6'
   | 'level-7'
+  | 'crud-practice'
   | 'projects';
 
 export interface ProjectFile {
@@ -28,12 +29,20 @@ export interface TestCaseSpec {
   hidden?: boolean;
   type: 'stdout' | 'http' | 'unit' | 'sql';
   stdin?: string;
-  method?: 'GET' | 'POST' | 'PUT' | 'DELETE';
+  method?: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
   endpoint?: string;
   body?: unknown;
+  multipart?: {
+    fileField?: string;
+    fileName: string;
+    contentType: string;
+    content: string;
+    fields?: Record<string, string>;
+  };
   headers?: Record<string, string>;
   expectedStatus?: number;
   expectedContains?: string[];
+  expectedHeaders?: Record<string, string>;
   expectedJsonMatch?: Record<string, unknown>;
   assertExpression?: string;
 }
@@ -72,7 +81,9 @@ export interface LessonItem {
     | 'expenses'
     | 'auth'
     | 'ecommerce'
-    | 'library';
+    | 'library'
+    | 'ai-assistant'
+    | 'multipart-files';
   conceptTitle: string;
   conceptExplanation: string;
   whyItMatters: string;
@@ -110,7 +121,7 @@ export interface ProjectItem {
   description: string;
   codeWalkthrough?: CodeHighlightItem[];
   endpointsRequired: {
-    method: 'GET' | 'POST' | 'PUT' | 'DELETE';
+    method: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
     path: string;
     summary: string;
   }[];

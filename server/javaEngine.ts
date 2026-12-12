@@ -8,12 +8,19 @@ import type {
   TestCaseSpec,
 } from '../src/types/ide.ts';
 
+interface ParsedExceptionHandler {
+  exceptionTypes: string[];
+  methodName: string;
+  responseStatus?: number;
+}
+
 interface ParsedRoute {
   httpMethod: 'GET' | 'POST' | 'PUT' | 'DELETE' | 'PATCH';
   fullPath: string;
   methodName: string;
+  corsOrigin?: string;
   params: {
-    kind: 'path' | 'query' | 'body' | 'header' | 'other';
+    kind: 'path' | 'query' | 'body' | 'header' | 'file' | 'other';
     name: string;
     type: string;
     required: boolean;
@@ -21,6 +28,19 @@ interface ParsedRoute {
     validate?: boolean;
   }[];
   responseStatus?: number;
+}
+
+export interface MultipartUploadFile {
+  fieldName: string;
+  originalFilename: string;
+  contentType: string;
+  size: number;
+  buffer: Buffer;
+}
+
+export interface MultipartPayload {
+  files: Record<string, MultipartUploadFile>;
+  fields: Record<string, string>;
 }
 
 interface ParsedClass {
@@ -32,8 +52,11 @@ interface ParsedClass {
   interfaces: string[];
   isInterface: boolean;
   isAbstract: boolean;
+  isRecord?: boolean;
+  corsOrigin?: string;
   basePath: string;
   routes: ParsedRoute[];
+  exceptionHandlers: ParsedExceptionHandler[];
   autowiredFields: { fieldName: string; typeName: string }[];
   constructorDeps: { paramName: string; typeName: string }[];
   fields: { name: string; type: string; annotations: string[] }[];
@@ -51,8 +74,14 @@ export interface SpringBootRuntime {
     fullPath: string;
     controllerName: string;
     methodName: string;
+    corsOrigin?: string;
     route: ParsedRoute;
   }[];
+  exceptionAdvices: {
+    adviceName: string;
+    handlers: ParsedExceptionHandler[];
+  }[];
+  globalCorsOrigin?: string;
   vmContext: vm.Context;
   controllerInstances: Record<string, unknown>;
   sqlTables: Record<string, Record<string, unknown>[]>;
@@ -65,6 +94,7 @@ const activeRuntimes = new Map<string, SpringBootRuntime>();
 function stripCommentsAndStrings(code: string): string {
   let out = '';
   let inString = false;
+  let inTextBlock = false;
   let inChar = false;
   let inLineComment = false;
   let inBlockComment = false;
@@ -85,6 +115,16 @@ function stripCommentsAndStrings(code: string): string {
         inBlockComment = false;
         out += '  ';
         i++;
+      } else {
+        out += ch === '\n' ? '\n' : ' ';
+      }
+      continue;
+    }
+    if (inTextBlock) {
+      if (ch === '"' && code.slice(i, i + 3) === '"""') {
+        inTextBlock = false;
+        out += '"""';
+        i += 2;
       } else {
         out += ch === '\n' ? '\n' : ' ';
       }
@@ -124,6 +164,12 @@ function stripCommentsAndStrings(code: string): string {
       inBlockComment = true;
       out += '  ';
       i++;
+      continue;
+    }
+    if (ch === '"' && code.slice(i, i + 3) === '"""') {
+      inTextBlock = true;
+      out += '"""';
+      i += 2;
       continue;
     }
     if (ch === '"') {
@@ -220,31 +266,35 @@ export function validateJavaSyntax(files: ProjectFile[]): {
       if (parenDepth > 0) continue;
       if (
         trimmed.startsWith('@') ||
-        trimmed.startsWith('public class ') ||
-        trimmed.startsWith('class ') ||
-        trimmed.startsWith('interface ') ||
-        trimmed.startsWith('public interface ') ||
-        trimmed.startsWith('abstract class ') ||
-        trimmed.startsWith('public abstract class ') ||
+        /^(?:public|private|protected)?\s*(?:abstract\s+|final\s+|static\s+)*(?:class|interface|enum|record)\s+/.test(
+          trimmed
+        ) ||
         trimmed.endsWith('{') ||
         trimmed.endsWith('}') ||
         trimmed.endsWith(';') ||
         trimmed.endsWith(',') ||
-        trimmed.endsWith(':')
+        trimmed.endsWith(':') ||
+        trimmed.endsWith('(') ||
+        trimmed.endsWith('[') ||
+        trimmed.endsWith('.') ||
+        trimmed.endsWith('->') ||
+        trimmed.endsWith('"""') ||
+        (/(?:\+\+|--)$/.test(trimmed) === false && /[+\-*/%=&|?<>^]$/.test(trimmed)) ||
+        /^(?:throws|implements|extends|case\b|default\b)/.test(trimmed)
       ) {
         continue;
       }
-      // Control structures or method headers without body on same line
+      // Control structures or method/constructor signatures
       if (
         /^(if|else|for|while|switch|try|catch|finally|do)\b/.test(trimmed) ||
-        /\)\s*$/.test(trimmed) &&
-          /^(public|private|protected|static|void|int|long|double|boolean|String|List|Map|Set|Optional|ResponseEntity|Student|Todo|Employee|Expense|User|Product|Order|Book)\b/.test(
+        (/\)\s*(?:throws\s+[\w.,\s]+)?$/.test(trimmed) &&
+          /^(?:(?:public|private|protected|static|final|abstract|synchronized|default)\s+)*[\w.<>[\],\s?]+\s+[A-Za-z_]\w*\s*\(/.test(
             trimmed
-          )
+          ))
       ) {
         continue;
       }
-      // Check if next non-empty line starts with '{' or '.' or '+' or '?'
+      // Check if next non-empty line continues the expression or opens a block
       let nextTrimmed = '';
       for (let j = idx + 1; j < strippedLines.length; j++) {
         if (strippedLines[j].trim()) {
@@ -256,14 +306,25 @@ export function validateJavaSyntax(files: ProjectFile[]): {
         nextTrimmed.startsWith('{') ||
         nextTrimmed.startsWith('.') ||
         nextTrimmed.startsWith('+') ||
+        nextTrimmed.startsWith('-') ||
+        nextTrimmed.startsWith('*') ||
+        nextTrimmed.startsWith('/') ||
+        nextTrimmed.startsWith('&&') ||
+        nextTrimmed.startsWith('||') ||
         nextTrimmed.startsWith('?') ||
-        nextTrimmed.startsWith(':')
+        nextTrimmed.startsWith(':') ||
+        nextTrimmed.startsWith(')') ||
+        nextTrimmed.startsWith('->') ||
+        nextTrimmed.startsWith('"""') ||
+        nextTrimmed.startsWith('throws ') ||
+        nextTrimmed.startsWith('implements ') ||
+        nextTrimmed.startsWith('extends ')
       ) {
         continue;
       }
-      // Likely missing semicolon on statement (return, assignment, System.out, import, package, variable declaration, chained call)
+      // Likely missing semicolon on statement
       if (
-        /^(package |import |return\b|throw |break|continue|System\.|var |int |long |double |float |boolean |char |String |List<|ArrayList<|Map<|HashMap<|Set<|HashSet<|this\.|[a-zA-Z_]\w*\s*=|[a-zA-Z_]\w*(?:\.[a-zA-Z_]\w*)+\(.*\)$)/.test(
+        /^(package |import |return\b|throw |break|continue|System\.|var |int |long |double |float |boolean |char |byte |short |String |List<|ArrayList<|Map<|HashMap<|Set<|HashSet<|this\.|[a-zA-Z_]\w*\s*=|[a-zA-Z_]\w*(?:\.[a-zA-Z_]\w*)+\(.*\)$)/.test(
           trimmed
         )
       ) {
@@ -289,24 +350,43 @@ export function validateJavaSyntax(files: ProjectFile[]): {
   };
 }
 
+function parseResponseStatus(anns: string): number | undefined {
+  if (/@ResponseStatus\(\s*(?:value\s*=\s*)?HttpStatus\.CREATED\s*\)/.test(anns)) return 201;
+  if (/@ResponseStatus\(\s*(?:value\s*=\s*)?HttpStatus\.NO_CONTENT\s*\)/.test(anns)) return 204;
+  if (/@ResponseStatus\(\s*(?:value\s*=\s*)?HttpStatus\.BAD_REQUEST\s*\)/.test(anns)) return 400;
+  if (/@ResponseStatus\(\s*(?:value\s*=\s*)?HttpStatus\.UNAUTHORIZED\s*\)/.test(anns)) return 401;
+  if (/@ResponseStatus\(\s*(?:value\s*=\s*)?HttpStatus\.FORBIDDEN\s*\)/.test(anns)) return 403;
+  if (/@ResponseStatus\(\s*(?:value\s*=\s*)?HttpStatus\.NOT_FOUND\s*\)/.test(anns)) return 404;
+  if (/@ResponseStatus\(\s*(?:value\s*=\s*)?HttpStatus\.CONFLICT\s*\)/.test(anns)) return 409;
+  return undefined;
+}
+
+function parseCorsOrigin(anns: string): string | undefined {
+  if (!/@CrossOrigin\b/.test(anns)) return undefined;
+  const originMatch = anns.match(/@CrossOrigin\(\s*(?:origins\s*=\s*|value\s*=\s*)?\{?\s*"([^"]*)"/);
+  return originMatch?.[1] || '*';
+}
+
 function parseJavaClasses(files: ProjectFile[]): ParsedClass[] {
   const classes: ParsedClass[] = [];
 
   for (const file of files) {
     if (file.language !== 'java') continue;
-    const src = file.content;
+    const rawSrc = file.content;
+    const { protectedCode: src, literals } = protectLiterals(rawSrc);
     const pkgMatch = src.match(/^\s*package\s+([\w.]+)\s*;/m);
     const packageName = pkgMatch ? pkgMatch[1] : '';
 
-    // Find class/interface declaration
+    // Find class/interface/record declaration (comments stripped & string literals shielded)
     const classRegex =
-      /((?:@[A-Za-z_]\w*(?:\([^)]*\))?\s*)*)(?:public\s+)?(?:(abstract)\s+)?(class|interface)\s+([A-Za-z_]\w*)(?:\s*<[^>]+>)?(?:\s+extends\s+([A-Za-z_]\w*)(?:\s*<[^>]+>)?)?(?:\s+implements\s+([^{]+))?\s*\{/g;
+      /((?:@[A-Za-z_]\w*(?:\([^)]*\))?\s*)*)(?:public\s+|private\s+|protected\s+)?(?:(abstract)\s+)?(class|interface|record)\s+([A-Za-z_]\w*)(?:\s*<[^>]+>)?(?:\s*\([^)]*\))?(?:\s+extends\s+([A-Za-z_]\w*)(?:\s*<[^>]+>)?)?(?:\s+implements\s+([^{]+))?\s*\{/g;
 
     let match: RegExpExecArray | null;
     while ((match = classRegex.exec(src)) !== null) {
-      const annotationBlock = match[1] || '';
+      const annotationBlock = restoreLiterals(match[1] || '', literals);
       const isAbstract = Boolean(match[2]);
       const isInterface = match[3] === 'interface';
+      const isRecord = match[3] === 'record';
       const name = match[4];
       const superClass = match[5];
       const interfaces = match[6]
@@ -317,11 +397,12 @@ function parseJavaClasses(files: ProjectFile[]): ParsedClass[] {
         (m) => m[1]
       );
       const reqMapMatch = annotationBlock.match(
-        /@RequestMapping\(\s*(?:value\s*=\s*)?"([^"]*)"\s*\)/
+        /@RequestMapping\(\s*(?:(?:value|path)\s*=\s*)?"([^"]*)"\s*\)/
       );
       const basePath = reqMapMatch ? reqMapMatch[1] : '';
+      const classCorsOrigin = parseCorsOrigin(annotationBlock);
 
-      // Extract class body via brace matching
+      // Extract class body via brace matching on comment/literal-protected source
       const bodyStart = match.index + match[0].length;
       let depth = 1;
       let i = bodyStart;
@@ -333,6 +414,7 @@ function parseJavaClasses(files: ProjectFile[]): ParsedClass[] {
       const classBody = src.slice(bodyStart, i - 1);
 
       const routes: ParsedRoute[] = [];
+      const exceptionHandlers: ParsedExceptionHandler[] = [];
       const autowiredFields: { fieldName: string; typeName: string }[] = [];
       const constructorDeps: { paramName: string; typeName: string }[] = [];
       const fields: { name: string; type: string; annotations: string[] }[] = [];
@@ -342,7 +424,7 @@ function parseJavaClasses(files: ProjectFile[]): ParsedClass[] {
         /((?:@[A-Za-z_]\w*(?:\([^)]*\))?\s*)*)(?:private|protected|public)\s+(?:final\s+)?([\w<>[\],\s?]+?)\s+([a-zA-Z_]\w*)\s*(?:=[^;]+)?;/g;
       let fMatch: RegExpExecArray | null;
       while ((fMatch = fieldRegex.exec(classBody)) !== null) {
-        const fAnn = fMatch[1] || '';
+        const fAnn = restoreLiterals(fMatch[1] || '', literals);
         const fType = fMatch[2].trim();
         const fName = fMatch[3].trim();
         const annList = [...fAnn.matchAll(/@([A-Za-z_]\w*)/g)].map((m) => m[1]);
@@ -356,7 +438,7 @@ function parseJavaClasses(files: ProjectFile[]): ParsedClass[] {
       const ctorRegex = new RegExp(`public\\s+${name}\\s*\\(([^)]*)\\)\\s*\\{`);
       const ctorMatch = classBody.match(ctorRegex);
       if (ctorMatch && ctorMatch[1].trim()) {
-        const params = ctorMatch[1].split(',');
+        const params = splitTopLevelCommas(ctorMatch[1]);
         for (const p of params) {
           const parts = p.trim().split(/\s+/);
           if (parts.length >= 2) {
@@ -368,14 +450,40 @@ function parseJavaClasses(files: ProjectFile[]): ParsedClass[] {
         }
       }
 
-      // Parse Spring route methods
+      // Parse Spring route methods and @ExceptionHandler methods
       const methodAnnRegex =
-        /((?:@[A-Za-z_]\w*(?:\([^)]*\))?\s*)+)(?:public|private|protected)?\s*[\w<>[\],?\s]+\s+([a-zA-Z_]\w*)\s*\(([^)]*)\)\s*(?:throws\s+[\w,\s]+)?\{/g;
+        /((?:@[A-Za-z_]\w*(?:\([^)]*\))?\s*)+)(?:public|private|protected)?\s*[\w<>[\],?\s]+\s+([a-zA-Z_]\w*)\s*\(/g;
       let mMatch: RegExpExecArray | null;
       while ((mMatch = methodAnnRegex.exec(classBody)) !== null) {
-        const anns = mMatch[1];
+        const anns = restoreLiterals(mMatch[1], literals);
         const methodName = mMatch[2];
-        const paramsRaw = mMatch[3];
+        // Read balanced parameter list inside (...)
+        let pIdx = mMatch.index + mMatch[0].length;
+        let pDepth = 1;
+        const pStart = pIdx;
+        while (pIdx < classBody.length && pDepth > 0) {
+          const ch = classBody[pIdx];
+          if (ch === '(') pDepth++;
+          else if (ch === ')') pDepth--;
+          pIdx++;
+        }
+        const paramsRaw = restoreLiterals(classBody.slice(pStart, Math.max(pStart, pIdx - 1)), literals);
+        const afterParams = classBody.slice(pIdx, pIdx + 120);
+        if (!/^\s*(?:throws\s+[\w.,\s]+)?\{/.test(afterParams)) continue;
+
+        // Check @ExceptionHandler methods
+        const excMatch = anns.match(/@ExceptionHandler\(\s*\{?([^)]+)\}?\s*\)/);
+        if (excMatch) {
+          const exceptionTypes = [...excMatch[1].matchAll(/([A-Za-z_]\w*)\.class/g)].map((x) => x[1]);
+          if (exceptionTypes.length > 0) {
+            exceptionHandlers.push({
+              exceptionTypes,
+              methodName,
+              responseStatus: parseResponseStatus(anns),
+            });
+          }
+          continue;
+        }
 
         let httpMethod: ParsedRoute['httpMethod'] | null = null;
         let subPath = '';
@@ -384,11 +492,26 @@ function parseJavaClasses(files: ProjectFile[]): ParsedClass[] {
           regex: RegExp;
           method: ParsedRoute['httpMethod'];
         }[] = [
-          { regex: /@GetMapping(?:\(\s*(?:value\s*=\s*)?"([^"]*)"\s*\)|\(\s*\))?/, method: 'GET' },
-          { regex: /@PostMapping(?:\(\s*(?:value\s*=\s*)?"([^"]*)"\s*\)|\(\s*\))?/, method: 'POST' },
-          { regex: /@PutMapping(?:\(\s*(?:value\s*=\s*)?"([^"]*)"\s*\)|\(\s*\))?/, method: 'PUT' },
-          { regex: /@DeleteMapping(?:\(\s*(?:value\s*=\s*)?"([^"]*)"\s*\)|\(\s*\))?/, method: 'DELETE' },
-          { regex: /@PatchMapping(?:\(\s*(?:value\s*=\s*)?"([^"]*)"\s*\)|\(\s*\))?/, method: 'PATCH' },
+          {
+            regex: /@GetMapping(?:\(\s*(?:(?:value|path)\s*=\s*)?"([^"]*)"[^)]*\)|\(\s*[^)]*\))?/,
+            method: 'GET',
+          },
+          {
+            regex: /@PostMapping(?:\(\s*(?:(?:value|path)\s*=\s*)?"([^"]*)"[^)]*\)|\(\s*[^)]*\))?/,
+            method: 'POST',
+          },
+          {
+            regex: /@PutMapping(?:\(\s*(?:(?:value|path)\s*=\s*)?"([^"]*)"[^)]*\)|\(\s*[^)]*\))?/,
+            method: 'PUT',
+          },
+          {
+            regex: /@DeleteMapping(?:\(\s*(?:(?:value|path)\s*=\s*)?"([^"]*)"[^)]*\)|\(\s*[^)]*\))?/,
+            method: 'DELETE',
+          },
+          {
+            regex: /@PatchMapping(?:\(\s*(?:(?:value|path)\s*=\s*)?"([^"]*)"[^)]*\)|\(\s*[^)]*\))?/,
+            method: 'PATCH',
+          },
         ];
 
         for (const mp of mappingPatterns) {
@@ -402,7 +525,7 @@ function parseJavaClasses(files: ProjectFile[]): ParsedClass[] {
 
         if (!httpMethod) {
           const reqM = anns.match(
-            /@RequestMapping\(\s*(?:value\s*=\s*)?"([^"]*)"(?:[^)]*method\s*=\s*RequestMethod\.(\w+))?[^)]*\)/
+            /@RequestMapping\(\s*(?:(?:value|path)\s*=\s*)?"([^"]*)"(?:[^)]*method\s*=\s*RequestMethod\.(\w+))?[^)]*\)/
           );
           if (reqM) {
             subPath = reqM[1] ?? '';
@@ -434,8 +557,8 @@ function parseJavaClasses(files: ProjectFile[]): ParsedClass[] {
             const isBody = /@RequestBody\b/.test(p);
             const isValid = /@Valid\b/.test(p);
             const pathVar = p.match(/@PathVariable(?:\(\s*(?:value\s*=\s*|name\s*=\s*)?"([^"]+)"\s*\))?/);
-            const reqParam = p.match(/@RequestParam(?:\(([^)]*)\))?/);
-            const reqHeader = p.match(/@RequestHeader(?:\(\s*"([^"]+)"\s*\))?/);
+            const reqParam = p.match(/@(?:RequestParam|RequestPart)(?:\(([^)]*)\))?/);
+            const reqHeader = p.match(/@RequestHeader(?:\(([^)]*)\))?/);
 
             const cleaned = p
               .replace(/@[A-Za-z_]\w*(?:\([^)]*\))?\s*/g, '')
@@ -444,7 +567,19 @@ function parseJavaClasses(files: ProjectFile[]): ParsedClass[] {
             const paramName = tokens[tokens.length - 1] ?? 'arg';
             const paramType = tokens.slice(0, -1).join(' ') || 'Object';
 
-            if (isBody) {
+            if (/\bMultipartFile\b/.test(paramType)) {
+              const opts = reqParam?.[1] || '';
+              const explicitName =
+                opts.match(/(?:value|name)\s*=\s*"([^"]+)"/)?.[1] ||
+                opts.match(/^\s*"([^"]+)"\s*$/)?.[1];
+              const requiredFalse = /required\s*=\s*false/.test(opts);
+              parsedParams.push({
+                kind: 'file',
+                name: explicitName || paramName,
+                type: paramType,
+                required: !requiredFalse,
+              });
+            } else if (isBody) {
               parsedParams.push({
                 kind: 'body',
                 name: paramName,
@@ -474,11 +609,16 @@ function parseJavaClasses(files: ProjectFile[]): ParsedClass[] {
                 defaultValue: defVal,
               });
             } else if (reqHeader) {
+              const hOpts = reqHeader[1] || '';
+              const explicitHeader =
+                hOpts.match(/(?:value|name)\s*=\s*"([^"]+)"/)?.[1] ||
+                hOpts.match(/^\s*"([^"]+)"\s*$/)?.[1];
+              const requiredFalse = /required\s*=\s*false/.test(hOpts);
               parsedParams.push({
                 kind: 'header',
-                name: reqHeader[1] || paramName,
+                name: explicitHeader || paramName,
                 type: paramType,
-                required: false,
+                required: !requiredFalse,
               });
             } else {
               parsedParams.push({
@@ -491,14 +631,14 @@ function parseJavaClasses(files: ProjectFile[]): ParsedClass[] {
           }
         }
 
-        let responseStatus: number | undefined;
-        if (/@ResponseStatus\(\s*HttpStatus\.CREATED\s*\)/.test(anns)) responseStatus = 201;
-        if (/@ResponseStatus\(\s*HttpStatus\.NO_CONTENT\s*\)/.test(anns)) responseStatus = 204;
+        const responseStatus = parseResponseStatus(anns);
+        const methodCorsOrigin = parseCorsOrigin(anns) || classCorsOrigin;
 
         routes.push({
           httpMethod,
           fullPath,
           methodName,
+          corsOrigin: methodCorsOrigin,
           params: parsedParams,
           responseStatus,
         });
@@ -513,12 +653,15 @@ function parseJavaClasses(files: ProjectFile[]): ParsedClass[] {
         interfaces,
         isInterface,
         isAbstract,
+        isRecord,
+        corsOrigin: classCorsOrigin,
         basePath,
         routes,
+        exceptionHandlers,
         autowiredFields,
         constructorDeps,
         fields,
-        rawSource: src,
+        rawSource: rawSrc,
       });
     }
   }
@@ -548,28 +691,223 @@ function splitTopLevelCommas(input: string): string[] {
   return result;
 }
 
+const GENERIC_ARGS_RE = '<(?:[^<>]|<(?:[^<>]|<(?:[^<>]|<[^>]*>)*>)*>)*>';
+
+function protectLiterals(src: string): { protectedCode: string; literals: string[] } {
+  const literals: string[] = [];
+  let out = '';
+  let i = 0;
+
+  while (i < src.length) {
+    const ch = src[i];
+    const next = src[i + 1] ?? '';
+
+    // Line comment -> replace with spaces preserving newline
+    if (ch === '/' && next === '/') {
+      i += 2;
+      while (i < src.length && src[i] !== '\n') i++;
+      continue;
+    }
+
+    // Block comment -> replace with spaces preserving newlines
+    if (ch === '/' && next === '*') {
+      i += 2;
+      while (i < src.length) {
+        if (src[i] === '*' && src[i + 1] === '/') {
+          i += 2;
+          break;
+        }
+        if (src[i] === '\n') out += '\n';
+        i++;
+      }
+      out += ' ';
+      continue;
+    }
+
+    // Java text block """..."""
+    if (ch === '"' && src.slice(i, i + 3) === '"""') {
+      i += 3;
+      if (src[i] === '\r') i++;
+      if (src[i] === '\n') i++;
+      const start = i;
+      while (i < src.length && src.slice(i, i + 3) !== '"""') i++;
+      const rawBlock = src.slice(start, i);
+      if (src.slice(i, i + 3) === '"""') i += 3;
+      const idx = literals.length;
+      literals.push(JSON.stringify(rawBlock));
+      out += `__JLIT_${idx}__`;
+      continue;
+    }
+
+    // Standard string literal "..."
+    if (ch === '"') {
+      const start = i;
+      i++;
+      while (i < src.length) {
+        if (src[i] === '\\' && i + 1 < src.length) {
+          i += 2;
+        } else if (src[i] === '"') {
+          i++;
+          break;
+        } else {
+          i++;
+        }
+      }
+      const idx = literals.length;
+      literals.push(src.slice(start, i));
+      out += `__JLIT_${idx}__`;
+      continue;
+    }
+
+    // Char literal '...' -> convert to JS string literal token
+    if (ch === "'") {
+      const start = i;
+      i++;
+      while (i < src.length) {
+        if (src[i] === '\\' && i + 1 < src.length) {
+          i += 2;
+        } else if (src[i] === "'") {
+          i++;
+          break;
+        } else {
+          i++;
+        }
+      }
+      const idx = literals.length;
+      literals.push(src.slice(start, i));
+      out += `__JLIT_${idx}__`;
+      continue;
+    }
+
+    out += ch;
+    i++;
+  }
+
+  return { protectedCode: out, literals };
+}
+
+function restoreLiterals(code: string, literals: string[]): string {
+  return code.replace(/__JLIT_(\d+)__/g, (_, idxStr) => literals[Number(idxStr)] ?? '""');
+}
+
+function stripBalancedAnnotations(code: string): string {
+  let out = '';
+  let i = 0;
+  while (i < code.length) {
+    if (code[i] === '@') {
+      let j = i + 1;
+      if (j < code.length && /[A-Za-z_]/.test(code[j])) {
+        while (j < code.length && /[\w.]/.test(code[j])) j++;
+        let k = j;
+        while (k < code.length && /\s/.test(code[k])) k++;
+        if (code[k] === '(') {
+          let depth = 1;
+          k++;
+          while (k < code.length && depth > 0) {
+            if (code[k] === '(') depth++;
+            else if (code[k] === ')') depth--;
+            k++;
+          }
+          i = k;
+          out += ' ';
+          continue;
+        }
+        i = j;
+        out += ' ';
+        continue;
+      }
+    }
+    out += code[i];
+    i++;
+  }
+  return out;
+}
+
 // Convert Java source code into clean sandboxed JS classes/functions
 function transpileJavaSourceToJS(javaSources: string[]): string {
   const combined = javaSources.join('\n\n');
-  // Strip package and import lines
-  let code = combined
-    .replace(/^\s*package\s+[^;]+;/gm, '')
-    .replace(/^\s*import\s+[^;]+;/gm, '');
+  const { protectedCode, literals } = protectLiterals(combined);
 
-  // Strip annotations (both with args and bare)
-  code = code.replace(/@[A-Za-z_]\w*(?:\([^)]*\))?/g, '');
+  // Strip package and import statements cleanly (handles consecutive declarations on same/adjacent lines)
+  let code = protectedCode;
+  let prevCode = '';
+  while (code !== prevCode) {
+    prevCode = code;
+    code = code.replace(/(^|[;\n])\s*(?:package|import)\s+(?:static\s+)?[\w.*]+\s*;/g, '$1');
+  }
+
+  // Strip annotations cleanly (safe: strings are protected as __JLIT_n__)
+  code = stripBalancedAnnotations(code);
 
   // Handle interfaces -> skip interface declarations so they don't break JS syntax
   code = removeInterfaces(code);
 
+  // Handle enums & records -> extract prebuilt JS classes so transformJavaClassesToJS doesn't re-parse them
+  const { cleanedCode, prebuiltJs } = transformEnumsAndRecords(code);
+
   // Transform Java classes and methods block by block
-  return transformJavaClassesToJS(code);
+  const jsCode = prebuiltJs.join('\n') + '\n' + transformJavaClassesToJS(cleanedCode);
+  return restoreLiterals(jsCode, literals);
+}
+
+function transformEnumsAndRecords(src: string): { cleanedCode: string; prebuiltJs: string[] } {
+  const prebuiltJs: string[] = [];
+
+  // Rewrite Java enums: enum Role { ADMIN, USER; ... } -> class Role { static ADMIN = "ADMIN"; static USER = "USER"; ... }
+  const code = src.replace(
+    /\b(?:public\s+|private\s+|protected\s+)?enum\s+([A-Za-z_]\w*)(?:\s+implements\s+[^{]+)?\s*\{([\s\S]*?)\}/g,
+    (_, enumName: string, inner: string) => {
+      const semiIdx = inner.indexOf(';');
+      const constantsPart = semiIdx === -1 ? inner : inner.slice(0, semiIdx);
+      const constants = constantsPart
+        .split(',')
+        .map((c) => c.trim().replace(/\(.*\)$/, '').trim())
+        .filter((c) => /^[A-Za-z_]\w*$/.test(c));
+      const statics = constants.map((c) => `  static ${c} = "${c}";`).join('\n');
+      prebuiltJs.push(`class ${enumName} {\n${statics}\n}\nglobalThis.${enumName} = ${enumName};`);
+      return '';
+    }
+  );
+
+  // Rewrite Java records: record UserDto(String name, int age) { ... }
+  const recordHeaderRegex =
+    /\b(?:public\s+|private\s+|protected\s+)?record\s+([A-Za-z_]\w*)(?:\s*<[^>]+>)?\s*\(([^)]*)\)(?:\s+implements\s+[^{]+)?\s*\{/g;
+  let cleanedCode = '';
+  let lastIndex = 0;
+  let match: RegExpExecArray | null;
+  while ((match = recordHeaderRegex.exec(code)) !== null) {
+    cleanedCode += code.slice(lastIndex, match.index);
+    const recName = match[1];
+    const paramsRaw = match[2].trim();
+    const bodyStart = match.index + match[0].length;
+    let depth = 1;
+    let i = bodyStart;
+    while (i < code.length && depth > 0) {
+      if (code[i] === '{') depth++;
+      else if (code[i] === '}') depth--;
+      i++;
+    }
+    const extraBody = code.slice(bodyStart, i - 1).trim();
+    const fields = paramsRaw
+      ? splitTopLevelCommas(paramsRaw)
+          .map((p) => p.trim().split(/\s+/).pop() || '')
+          .filter(Boolean)
+      : [];
+    prebuiltJs.push(buildJSClass(recName, undefined, extraBody, fields));
+    lastIndex = i;
+    recordHeaderRegex.lastIndex = i;
+  }
+  cleanedCode += code.slice(lastIndex);
+  return { cleanedCode, prebuiltJs };
 }
 
 function removeInterfaces(src: string): string {
   let result = '';
   let i = 0;
-  const regex = /\b(?:public\s+)?interface\s+[A-Za-z_]\w*(?:\s*<[^>]+>)?(?:\s+extends\s+[^{]+)?\s*\{/g;
+  const regex = new RegExp(
+    `\\b(?:public\\s+)?interface\\s+[A-Za-z_]\\w*(?:\\s*${GENERIC_ARGS_RE})?(?:\\s+extends\\s+[^{]+)?\\s*\\{`,
+    'g'
+  );
   let lastIndex = 0;
   let match: RegExpExecArray | null;
   while ((match = regex.exec(src)) !== null) {
@@ -589,15 +927,18 @@ function removeInterfaces(src: string): string {
 }
 
 function transformJavaClassesToJS(src: string): string {
-  let out = '';
-  const classHeaderRegex =
-    /(?:public\s+|private\s+|protected\s+)?(?:abstract\s+|final\s+)?class\s+([A-Za-z_]\w*)(?:\s*<[^>]+>)?(?:\s+extends\s+([A-Za-z_]\w*)(?:\s*<[^>]+>)?)?(?:\s+implements\s+[^{]+)?\s*\{/g;
+  const classHeaderRegex = new RegExp(
+    `(?:public\\s+|private\\s+|protected\\s+)?(?:abstract\\s+|final\\s+|static\\s+)*class\\s+([A-Za-z_]\\w*)(?:\\s*${GENERIC_ARGS_RE})?(?:\\s+extends\\s+([A-Za-z_]\\w*)(?:\\s*${GENERIC_ARGS_RE})?)?(?:\\s+implements\\s+[^{]+)?\\s*\\{`,
+    'g'
+  );
 
+  const parsed: { className: string; superClass?: string; jsCode: string }[] = [];
+  let trailing = '';
   let lastIndex = 0;
   let match: RegExpExecArray | null;
 
   while ((match = classHeaderRegex.exec(src)) !== null) {
-    out += src.slice(lastIndex, match.index);
+    trailing += src.slice(lastIndex, match.index);
     const className = match[1];
     const superClass = match[2];
 
@@ -610,68 +951,99 @@ function transformJavaClassesToJS(src: string): string {
       i++;
     }
     const classBody = src.slice(bodyStart, i - 1);
-    out += buildJSClass(className, superClass, classBody) + '\n';
+    parsed.push({
+      className,
+      superClass,
+      jsCode: buildJSClass(className, superClass, classBody),
+    });
     lastIndex = i;
     classHeaderRegex.lastIndex = i;
   }
 
-  out += src.slice(lastIndex);
-  return out;
+  trailing += src.slice(lastIndex);
+
+  // Topological sort so parent classes are declared before subclasses
+  const byName = new Map(parsed.map((c) => [c.className, c]));
+  const visited = new Set<string>();
+  const ordered: string[] = [];
+
+  const visit = (c: { className: string; superClass?: string; jsCode: string }) => {
+    if (visited.has(c.className)) return;
+    visited.add(c.className);
+    if (c.superClass && byName.has(c.superClass)) {
+      visit(byName.get(c.superClass)!);
+    }
+    ordered.push(c.jsCode);
+  };
+
+  for (const c of parsed) {
+    visit(c);
+  }
+
+  return ordered.join('\n') + '\n' + trailing;
+}
+
+function extractSuperCall(code: string): { fullMatch: string; argsRaw: string } | null {
+  const m = /\bsuper\s*\(/.exec(code);
+  if (!m) return null;
+  const openIdx = m.index + m[0].length;
+  let depth = 1;
+  let i = openIdx;
+  while (i < code.length && depth > 0) {
+    if (code[i] === '(') depth++;
+    else if (code[i] === ')') depth--;
+    i++;
+  }
+  const argsRaw = code.slice(openIdx, Math.max(openIdx, i - 1));
+  let end = i;
+  while (end < code.length && /\s/.test(code[end])) end++;
+  if (code[end] === ';') end++;
+  return { fullMatch: code.slice(m.index, end), argsRaw };
 }
 
 function buildJSClass(
   className: string,
   superClass: string | undefined,
-  body: string
+  body: string,
+  recordFields?: string[]
 ): string {
   const fields: { name: string; init: string; isStatic: boolean }[] = [];
   const constructors: { params: string[]; body: string }[] = [];
   const methods: { name: string; params: string[]; body: string; isStatic: boolean }[] = [];
+  const nestedJsBlocks: string[] = [];
+  const staticCtxNested: string[] = [];
 
   let i = 0;
   while (i < body.length) {
-    // Skip whitespace and comments
     while (i < body.length && /\s/.test(body[i])) i++;
     if (i >= body.length) break;
 
-    if (body.slice(i, i + 2) === '//') {
-      const nl = body.indexOf('\n', i);
-      i = nl === -1 ? body.length : nl + 1;
-      continue;
-    }
-    if (body.slice(i, i + 2) === '/*') {
-      const end = body.indexOf('*/', i + 2);
-      i = end === -1 ? body.length : end + 2;
-      continue;
-    }
-
-    // Read until ';' or '{' at brace/paren depth 0
     let paren = 0;
     let angle = 0;
-    let inStr = false;
+    let bracket = 0;
+    let brace = 0;
+    let seenEq = false;
     let start = i;
     let foundChar = '';
 
     while (i < body.length) {
       const ch = body[i];
-      if (inStr) {
-        if (ch === '\\') i += 2;
-        else if (ch === '"') {
-          inStr = false;
-          i++;
-        } else i++;
-        continue;
-      }
-      if (ch === '"') {
-        inStr = true;
-        i++;
-        continue;
-      }
       if (ch === '(') paren++;
       else if (ch === ')') paren = Math.max(0, paren - 1);
-      else if (ch === '<') angle++;
-      else if (ch === '>') angle = Math.max(0, angle - 1);
-      else if (paren === 0 && angle === 0 && (ch === ';' || ch === '{')) {
+      else if (ch === '[') bracket++;
+      else if (ch === ']') bracket = Math.max(0, bracket - 1);
+      else if (!seenEq && paren === 0 && brace === 0 && ch === '<') angle++;
+      else if (!seenEq && paren === 0 && brace === 0 && ch === '>') angle = Math.max(0, angle - 1);
+      else if (!seenEq && paren === 0 && angle === 0 && bracket === 0 && ch === '=') {
+        seenEq = true;
+      } else if (seenEq) {
+        if (ch === '{') brace++;
+        else if (ch === '}') brace = Math.max(0, brace - 1);
+        else if (paren === 0 && bracket === 0 && brace === 0 && ch === ';') {
+          foundChar = ';';
+          break;
+        }
+      } else if (paren === 0 && angle === 0 && bracket === 0 && (ch === ';' || ch === '{')) {
         foundChar = ch;
         break;
       }
@@ -683,16 +1055,21 @@ function buildJSClass(
     if (foundChar === ';') {
       i++;
       if (!header) continue;
-      // Field declaration
+      // Ignore nested abstract method signatures without body
+      if (/\)\s*$/.test(header) && !header.includes('=')) continue;
       const isStatic = /\bstatic\b/.test(header);
       const eqIdx = header.indexOf('=');
-      let left = eqIdx === -1 ? header : header.slice(0, eqIdx).trim();
+      const left = eqIdx === -1 ? header : header.slice(0, eqIdx).trim();
       let init = eqIdx === -1 ? 'null' : transformJavaExpressions(header.slice(eqIdx + 1).trim());
-      if (eqIdx === -1) {
-        if (/\b(int|long|double|float)\b/.test(left)) init = '0';
-        else if (/\bboolean\b/.test(left)) init = 'false';
+      // Handle array literal field init: int[] nums = {1, 2, 3}
+      if (init.startsWith('{') && init.endsWith('}') && !init.includes(':')) {
+        init = `[${init.slice(1, -1)}]`;
       }
-      const nameMatch = left.match(/([A-Za-z_]\w*)\s*(?:\[\s*\])?$/);
+      if (eqIdx === -1) {
+        if (/\b(int|long|double|float|short|byte)\b/.test(left) && !left.includes('[')) init = '0';
+        else if (/\bboolean\b/.test(left) && !left.includes('[')) init = 'false';
+      }
+      const nameMatch = left.match(/([A-Za-z_]\w*)\s*(?:\[\s*\])*$/);
       if (nameMatch) {
         fields.push({ name: nameMatch[1], init, isStatic });
       }
@@ -703,19 +1080,9 @@ function buildJSClass(
       const blockStart = i + 1;
       let bDepth = 1;
       i++;
-      let bInStr = false;
       while (i < body.length && bDepth > 0) {
         const ch = body[i];
-        if (bInStr) {
-          if (ch === '\\') i += 2;
-          else if (ch === '"') {
-            bInStr = false;
-            i++;
-          } else i++;
-          continue;
-        }
-        if (ch === '"') bInStr = true;
-        else if (ch === '{') bDepth++;
+        if (ch === '{') bDepth++;
         else if (ch === '}') bDepth--;
         i++;
       }
@@ -723,7 +1090,21 @@ function buildJSClass(
 
       if (!header || header === 'static') continue;
 
-      // Parse method or constructor header
+      // Support nested classes (e.g., static class Node { ... }) by hoisting them
+      const nestedClassMatch = header.match(
+        new RegExp(`^(?:(?:public|private|protected|static|final|abstract)\\s+)*class\\s+([A-Za-z_]\\w*)(?:\\s*${GENERIC_ARGS_RE})?(?:\\s+extends\\s+([A-Za-z_]\\w*)(?:\\s*${GENERIC_ARGS_RE})?)?(?:\\s+implements\\s+[^{]+)?$`)
+      );
+      if (nestedClassMatch) {
+        const nestedName = nestedClassMatch[1];
+        const nestedSuper = nestedClassMatch[2];
+        // Prepend nested class to trailing output outside enclosing class
+        if (!staticCtxNested.includes(nestedName)) {
+          staticCtxNested.push(nestedName);
+          nestedJsBlocks.push(buildJSClass(nestedName, nestedSuper, blockBody));
+        }
+        continue;
+      }
+
       const openP = header.indexOf('(');
       const closeP = header.lastIndexOf(')');
       if (openP !== -1 && closeP !== -1) {
@@ -732,7 +1113,7 @@ function buildJSClass(
         const isStatic = /\bstatic\b/.test(beforeP);
         const tokens = beforeP
           .replace(/\b(public|private|protected|static|final|abstract|synchronized|default)\b/g, '')
-          .replace(/<[^>]*>/g, '')
+          .replace(new RegExp(GENERIC_ARGS_RE, 'g'), '')
           .trim()
           .split(/\s+/)
           .filter(Boolean);
@@ -743,7 +1124,7 @@ function buildJSClass(
           for (const rp of splitTopLevelCommas(paramsRaw)) {
             const cleaned = rp.trim().replace(/\.\.\./g, '');
             const pParts = cleaned.split(/\s+/);
-            const pName = pParts[pParts.length - 1]?.replace(/\[\]/g, '');
+            const pName = pParts[pParts.length - 1]?.replace(/\[\s*\]/g, '');
             if (pName) paramNames.push(pName);
           }
         }
@@ -764,24 +1145,67 @@ function buildJSClass(
     i++;
   }
 
+  const staticFieldNames = fields.filter((f) => f.isStatic).map((f) => f.name);
+  const staticMethodNames = methods.filter((m) => m.isStatic).map((m) => m.name);
+  const staticCtx = { className, fields: staticFieldNames, methods: staticMethodNames };
+
   // Generate JS class
   const extendsClause = superClass ? ` extends ${superClass}` : '';
   let js = `class ${className}${extendsClause} {\n`;
 
-  // Static fields
+  // Static fields (rewrite references to earlier static members if any)
   for (const f of fields.filter((x) => x.isStatic)) {
     js += `  static ${f.name} = ${f.init};\n`;
   }
 
-  // Constructor (supports overloaded constructors by argument length)
+  // Constructor (supports overloaded constructors, this(...) chaining, record components, and super(...) calls cleanly)
   js += `  constructor(...__args) {\n`;
+  if (recordFields) {
+    recordFields.forEach((rf, idx) => {
+      js += `    this.__rec_${rf} = __args[${idx}];\n`;
+    });
+  }
   if (superClass) {
-    js += `    super(...__args);\n`;
+    if (constructors.length > 0) {
+      constructors.forEach((ctor, idx) => {
+        const prefix = idx === 0 ? 'if' : 'else if';
+        const cond =
+          idx === 0 && constructors.length === 1
+            ? 'true'
+            : `__args.length === ${ctor.params.length}`;
+        const sup = extractSuperCall(ctor.body);
+        let superCall = 'super();';
+        if (sup) {
+          let rawArgs = transformJavaExpressions(sup.argsRaw.trim());
+          ctor.params.forEach((p, pi) => {
+            rawArgs = rawArgs.replace(new RegExp(`\\b${p}\\b`, 'g'), `__args[${pi}]`);
+          });
+          superCall = `super(${rawArgs});`;
+        }
+        js += `    ${prefix} (${cond}) {\n      ${superCall}\n    }\n`;
+      });
+      if (constructors.length > 1) {
+        js += `    else {\n      super(...__args);\n    }\n`;
+      }
+    } else {
+      js += `    super(...__args);\n`;
+    }
   }
   for (const f of fields.filter((x) => !x.isStatic)) {
     js += `    this.${f.name} = ${f.init};\n`;
   }
   if (constructors.length > 0) {
+    js += `    this.__ctorInit(...__args);\n`;
+  } else if (!recordFields) {
+    // Allow Spring @RequestBody / JSON hydration if object passed to constructor
+    js += `    if (__args.length === 1 && __args[0] && typeof __args[0] === 'object' && !Array.isArray(__args[0])) {\n`;
+    js += `      Object.assign(this, __args[0]);\n`;
+    js += `    }\n`;
+  }
+  js += `  }\n`;
+
+  if (constructors.length > 0) {
+    js += `  __ctorInit(...__args) {\n`;
     constructors.forEach((ctor, idx) => {
       const cond =
         idx === 0 && constructors.length === 1
@@ -791,21 +1215,50 @@ function buildJSClass(
       ctor.params.forEach((p, pi) => {
         js += `      let ${p} = __args[${pi}];\n`;
       });
-      const ctorInstanceFields = fields.filter((f) => !f.isStatic).map((f) => f.name);
-      const ctorInstanceMethods = methods.filter((m) => !m.isStatic).map((m) => m.name);
-      let cBody = transformJavaBlock(ctor.body, ctorInstanceFields, ctorInstanceMethods, ctor.params);
-      // Handle super(...) inside constructor body if present
-      cBody = cBody.replace(/\bsuper\s*\([^)]*\)\s*;/g, '');
+      const ctorInstanceFields = [
+        ...(recordFields || []),
+        ...fields.filter((f) => !f.isStatic).map((f) => f.name),
+      ];
+      const ctorInstanceMethods = [
+        ...(recordFields || []),
+        ...methods.filter((m) => !m.isStatic).map((m) => m.name),
+      ];
+      let cBody = ctor.body;
+      const sup = extractSuperCall(cBody);
+      if (sup) {
+        cBody = cBody.replace(sup.fullMatch, '');
+      }
+      // Support Java constructor chaining this(...)
+      cBody = cBody.replace(/(?<!\.)\bthis\s*\(/g, 'this.__ctorInit(');
+      cBody = transformJavaBlock(
+        cBody,
+        ctorInstanceFields,
+        ctorInstanceMethods,
+        ctor.params,
+        staticCtx
+      );
+      if (recordFields) {
+        for (const rf of recordFields) {
+          cBody = cBody.replace(new RegExp(`\\bthis\\.${rf}\\b(?!\\s*\\()`, 'g'), `this.__rec_${rf}`);
+        }
+      }
       js += `      ${cBody}\n`;
       js += `    }\n`;
     });
-  } else {
-    // Allow Spring @RequestBody / JSON hydration if object passed to constructor
-    js += `    if (__args.length === 1 && __args[0] && typeof __args[0] === 'object' && !Array.isArray(__args[0])) {\n`;
-    js += `      Object.assign(this, __args[0]);\n`;
-    js += `    }\n`;
+    js += `  }\n`;
   }
-  js += `  }\n`;
+
+  if (recordFields) {
+    for (const rf of recordFields) {
+      const cap = rf.charAt(0).toUpperCase() + rf.slice(1);
+      js += `  ${rf}() { return this.__rec_${rf}; }\n`;
+      js += `  get${cap}() { return this.__rec_${rf}; }\n`;
+    }
+    const toJsonEntries = recordFields.map((rf) => `${rf}: this.__rec_${rf}`).join(', ');
+    const toStringExpr = recordFields.map((rf) => `"${rf}=" + this.__rec_${rf}`).join(' + ", " + ') || '""';
+    js += `  toJSON() { return { ${toJsonEntries} }; }\n`;
+    js += `  toString() { return "${className}[" + ${toStringExpr} + "]"; }\n`;
+  }
 
   // Group overloaded methods by name if multiple exist
   const methodGroups = new Map<string, typeof methods>();
@@ -816,29 +1269,50 @@ function buildJSClass(
     methodGroups.set(key, arr);
   }
 
-  const instanceFieldNames = fields.filter((f) => !f.isStatic).map((f) => f.name);
-  const instanceMethodNames = methods.filter((m) => !m.isStatic).map((m) => m.name);
+  const instanceFieldNames = [
+    ...(recordFields || []),
+    ...fields.filter((f) => !f.isStatic).map((f) => f.name),
+  ];
+  const instanceMethodNames = [
+    ...(recordFields || []),
+    ...methods.filter((m) => !m.isStatic).map((m) => m.name),
+  ];
+
+  const rewriteRecordAccess = (codeStr: string) => {
+    if (!recordFields) return codeStr;
+    let out = codeStr;
+    for (const rf of recordFields) {
+      out = out.replace(new RegExp(`\\bthis\\.${rf}\\b(?!\\s*\\()`, 'g'), `this.__rec_${rf}`);
+    }
+    return out;
+  };
 
   for (const [, group] of methodGroups) {
     const first = group[0];
     const staticKw = first.isStatic ? 'static ' : '';
     if (group.length === 1) {
       const m = first;
-      const transformed = transformJavaBlock(
-        m.body,
-        m.isStatic ? [] : instanceFieldNames,
-        m.isStatic ? [] : instanceMethodNames,
-        m.params
+      const transformed = rewriteRecordAccess(
+        transformJavaBlock(
+          m.body,
+          m.isStatic ? [] : instanceFieldNames,
+          m.isStatic ? [] : instanceMethodNames,
+          m.params,
+          staticCtx
+        )
       );
       js += `  ${staticKw}${m.name}(${m.params.join(', ')}) {\n${transformed}\n  }\n`;
     } else {
       js += `  ${staticKw}${first.name}(...__args) {\n`;
       for (const m of group) {
-        const transformed = transformJavaBlock(
-          m.body,
-          m.isStatic ? [] : instanceFieldNames,
-          m.isStatic ? [] : instanceMethodNames,
-          m.params
+        const transformed = rewriteRecordAccess(
+          transformJavaBlock(
+            m.body,
+            m.isStatic ? [] : instanceFieldNames,
+            m.isStatic ? [] : instanceMethodNames,
+            m.params,
+            staticCtx
+          )
         );
         js += `    if (__args.length === ${m.params.length}) {\n`;
         m.params.forEach((p, pi) => {
@@ -853,62 +1327,307 @@ function buildJSClass(
 
   js += `}\n`;
   js += `globalThis.${className} = ${className};\n`;
+  if (nestedJsBlocks.length > 0) {
+    js = nestedJsBlocks.join('\n') + '\n' + js;
+  }
   return js;
+}
+
+function rewriteTryWithResources(code: string): string {
+  const tryResRe = /\btry\s*\(\s*/g;
+  let out = '';
+  let lastIndex = 0;
+  let match: RegExpExecArray | null;
+
+  while ((match = tryResRe.exec(code)) !== null) {
+    out += code.slice(lastIndex, match.index);
+    let p = match.index + match[0].length;
+    let pDepth = 1;
+    while (p < code.length && pDepth > 0) {
+      if (code[p] === '(') pDepth++;
+      else if (code[p] === ')') pDepth--;
+      p++;
+    }
+    const resourceDecl = code.slice(match.index + match[0].length, Math.max(match.index + match[0].length, p - 1)).trim();
+    let afterP = p;
+    while (afterP < code.length && /\s/.test(code[afterP])) afterP++;
+    if (code[afterP] !== '{') {
+      out += match[0];
+      lastIndex = match.index + match[0].length;
+      continue;
+    }
+
+    const eqIdx = resourceDecl.indexOf('=');
+    let varName = '';
+    let initExpr = '';
+    if (eqIdx !== -1) {
+      const leftParts = resourceDecl.slice(0, eqIdx).trim().split(/\s+/);
+      varName = leftParts[leftParts.length - 1] || '__res';
+      initExpr = resourceDecl.slice(eqIdx + 1).trim();
+    }
+
+    let b = afterP + 1;
+    let bDepth = 1;
+    while (b < code.length && bDepth > 0) {
+      if (code[b] === '{') bDepth++;
+      else if (code[b] === '}') bDepth--;
+      b++;
+    }
+    const tryBody = code.slice(afterP + 1, b - 1);
+
+    // Check if followed by catch (...) { ... } or finally { ... }
+    let tailEnd = b;
+    let catchFinally = '';
+    const rest = code.slice(b);
+    const cfMatch = rest.match(/^\s*(?:catch|finally)\b/);
+    if (cfMatch) {
+      let cPos = b + rest.indexOf(cfMatch[0].trim());
+      while (cPos < code.length) {
+        const sub = code.slice(cPos);
+        const m = sub.match(/^\s*(?:catch\s*\([^)]*\)|finally)\s*\{/);
+        if (!m) break;
+        let d = 1;
+        let idx = cPos + m[0].length;
+        while (idx < code.length && d > 0) {
+          if (code[idx] === '{') d++;
+          else if (code[idx] === '}') d--;
+          idx++;
+        }
+        catchFinally += ' ' + code.slice(cPos, idx).trim();
+        cPos = idx;
+      }
+      tailEnd = cPos;
+    }
+
+    if (varName && initExpr) {
+      const transformedBody = rewriteTryWithResources(tryBody);
+      out += `{ let ${varName} = ${initExpr}; try {\n${transformedBody}\n}${catchFinally ? ' ' + catchFinally : ''} finally { try { if (${varName} && typeof ${varName}.close === 'function') ${varName}.close(); } catch (__closeErr) {} } }`;
+    } else {
+      out += code.slice(match.index, tailEnd);
+    }
+
+    lastIndex = tailEnd;
+    tryResRe.lastIndex = tailEnd;
+  }
+
+  out += code.slice(lastIndex);
+  return out;
+}
+
+function rewriteJavaSwitchConstructs(code: string): string {
+  const swRe = /\bswitch\s*\(/g;
+  let out = '';
+  let lastIndex = 0;
+  let match: RegExpExecArray | null;
+
+  while ((match = swRe.exec(code)) !== null) {
+    out += code.slice(lastIndex, match.index);
+    let p = match.index + match[0].length;
+    let pDepth = 1;
+    while (p < code.length && pDepth > 0) {
+      if (code[p] === '(') pDepth++;
+      else if (code[p] === ')') pDepth--;
+      p++;
+    }
+    const condExpr = code.slice(match.index + match[0].length, Math.max(match.index + match[0].length, p - 1)).trim();
+    let afterP = p;
+    while (afterP < code.length && /\s/.test(code[afterP])) afterP++;
+    if (code[afterP] !== '{') {
+      out += match[0];
+      lastIndex = match.index + match[0].length;
+      continue;
+    }
+
+    let b = afterP + 1;
+    let bDepth = 1;
+    while (b < code.length && bDepth > 0) {
+      if (code[b] === '{') bDepth++;
+      else if (code[b] === '}') bDepth--;
+      b++;
+    }
+    const rawBody = code.slice(afterP + 1, b - 1);
+    const body = rewriteJavaSwitchConstructs(rawBody);
+
+    const beforeSwitch = out.trimEnd();
+    const isExprSwitch =
+      /(?:=|return|\(|,|:|\?)$/.test(beforeSwitch) || /\byield$/.test(beforeSwitch);
+
+    const usesArrowSyntax = /(?:^|[;{}\n])\s*(?:case\s+[^:{;\n]+|default)\s*->/m.test(body);
+
+    if (!usesArrowSyntax) {
+      if (isExprSwitch) {
+        const converted = body.replace(/\byield\s+/g, 'return ');
+        out += `(() => { switch (${condExpr}) {${converted}} })()`;
+      } else {
+        out += `switch (${condExpr}) {${body}}`;
+      }
+      lastIndex = b;
+      swRe.lastIndex = b;
+      continue;
+    }
+
+    // Parse arrow switch cases: case A, B -> exprOrBlock; / default -> exprOrBlock;
+    let convertedCases = '';
+    let idx = 0;
+    while (idx < body.length) {
+      while (idx < body.length && /\s/.test(body[idx])) idx++;
+      if (idx >= body.length) break;
+
+      const remaining = body.slice(idx);
+      const caseHdr = remaining.match(/^(?:(default)|case\s+((?:(?!->).)+?))\s*->\s*/s);
+      if (!caseHdr) {
+        convertedCases += body[idx];
+        idx++;
+        continue;
+      }
+
+      if (caseHdr[1]) {
+        convertedCases += 'default: ';
+      } else {
+        const labels = splitTopLevelCommas(caseHdr[2]).map((l) => l.trim()).filter(Boolean);
+        convertedCases += labels.map((l) => `case ${l}: `).join('');
+      }
+
+      idx += caseHdr[0].length;
+      while (idx < body.length && /\s/.test(body[idx])) idx++;
+
+      if (body[idx] === '{') {
+        let cbDepth = 1;
+        const cbStart = idx + 1;
+        idx++;
+        while (idx < body.length && cbDepth > 0) {
+          if (body[idx] === '{') cbDepth++;
+          else if (body[idx] === '}') cbDepth--;
+          idx++;
+        }
+        let blockInner = body.slice(cbStart, idx - 1);
+        if (isExprSwitch) {
+          blockInner = blockInner.replace(/\byield\s+/g, 'return ');
+          convertedCases += `{ ${blockInner} }\n`;
+        } else {
+          convertedCases += `{ ${blockInner} } break;\n`;
+        }
+      } else {
+        let eDepth = 0;
+        const eStart = idx;
+        while (idx < body.length) {
+          const ch = body[idx];
+          if (ch === '(' || ch === '[' || ch === '{') eDepth++;
+          else if (ch === ')' || ch === ']' || ch === '}') eDepth = Math.max(0, eDepth - 1);
+          else if (eDepth === 0 && ch === ';') break;
+          idx++;
+        }
+        const rhs = body.slice(eStart, idx).trim();
+        if (body[idx] === ';') idx++;
+        if (isExprSwitch) {
+          if (/^throw\b/.test(rhs)) {
+            convertedCases += `${rhs};\n`;
+          } else {
+            convertedCases += `return (${rhs});\n`;
+          }
+        } else {
+          convertedCases += `${rhs}; break;\n`;
+        }
+      }
+    }
+
+    if (isExprSwitch) {
+      out += `(() => { switch (${condExpr}) {\n${convertedCases}} })()`;
+    } else {
+      out += `switch (${condExpr}) {\n${convertedCases}}`;
+    }
+    lastIndex = b;
+    swRe.lastIndex = b;
+  }
+
+  out += code.slice(lastIndex);
+  return out;
 }
 
 function transformJavaBlock(
   body: string,
   instanceFields: string[] = [],
   instanceMethods: string[] = [],
-  localParams: string[] = []
+  localParams: string[] = [],
+  staticCtx?: { className: string; fields: string[]; methods: string[] }
 ): string {
-  let code = body;
+  let code = rewriteTryWithResources(body);
+  code = rewriteJavaSwitchConstructs(code);
+
+  // Integer division truncation for typed int/long declarations: int avg = total / count;
+  code = code.replace(
+    /(?<=^|[;{}\n])(\s*)(?:final\s+)?(?:int|long)\s+([a-zA-Z_]\w*)\s*=\s*([^;\n]+);/gm,
+    (full, ws: string, vName: string, rhs: string) => {
+      if (rhs.includes('/')) {
+        return `${ws}let ${vName} = __truncInt(${rhs});`;
+      }
+      return full;
+    }
+  );
 
   // Replace System.out / Scanner / Math / Java types
   code = transformJavaExpressions(code);
 
   // Enhanced for-loop: for (Type item : collection) -> for (let item of collection)
   code = code.replace(
-    /for\s*\(\s*(?:final\s+)?[\w<>[\]]+\s+([a-zA-Z_]\w*)\s*:\s*([^)]+)\)/g,
+    new RegExp(
+      `for\\s*\\(\\s*(?:final\\s+)?[A-Za-z_](?:[\\w.\\s,?\\[\\]]|${GENERIC_ARGS_RE})*\\s+([a-zA-Z_]\\w*)\\s*:\\s*([^)]+)\\)`,
+      'g'
+    ),
     'for (let $1 of $2)'
   );
 
   // Standard for-loop: for (int i = 0; ...) -> for (let i = 0; ...)
   code = code.replace(
-    /for\s*\(\s*(?:int|long|double|var)\s+([a-zA-Z_]\w*)\s*=/g,
+    /for\s*\(\s*(?:int|long|double|float|short|byte|var)\s+([a-zA-Z_]\w*)\s*=/g,
     'for (let $1 ='
   );
 
   // Catch blocks: catch (Exception e) -> catch (e)
   code = code.replace(/catch\s*\(\s*[\w.|]+\s+([a-zA-Z_]\w*)\s*\)/g, 'catch ($1)');
 
-  // Variable declarations: Type varName = ... or Type varName;
-  const javaTypes =
-    '(?:var|int|long|double|float|boolean|char|short|byte|String|Integer|Long|Double|Boolean|Object|Scanner|File|FileWriter|BufferedReader|StringBuilder|LocalDate|LocalDateTime|ResponseEntity(?:<[^>]+>)?|Optional(?:<[^>]+>)?|List(?:<[^>]+>)?|ArrayList(?:<[^>]+>)?|Map(?:<[^>]+>)?|HashMap(?:<[^>]+>)?|Set(?:<[^>]+>)?|HashSet(?:<[^>]+>)?|[A-Z][A-Za-z0-9_]*(?:<[^>]+>)?)(?:\\[\\])*';
+  // Variable declarations (handles nested generics, spaced arrays `String []`, and consecutive same-line decls)
+  const javaTypes = `(?:var|int|long|double|float|boolean|char|short|byte|String|Integer|Long|Double|Boolean|Object|Scanner|File|FileWriter|BufferedReader|StringBuilder|LocalDate|LocalDateTime|MultipartFile|ResponseEntity(?:\\s*${GENERIC_ARGS_RE})?|Optional(?:\\s*${GENERIC_ARGS_RE})?|List(?:\\s*${GENERIC_ARGS_RE})?|ArrayList(?:\\s*${GENERIC_ARGS_RE})?|Map(?:\\s*${GENERIC_ARGS_RE})?|HashMap(?:\\s*${GENERIC_ARGS_RE})?|Set(?:\\s*${GENERIC_ARGS_RE})?|HashSet(?:\\s*${GENERIC_ARGS_RE})?|[A-Z][A-Za-z0-9_]*(?:\\s*${GENERIC_ARGS_RE})?)(?:\\s*\\[\\s*\\])*`;
 
   const varDeclRegex = new RegExp(
-    `((?:^|[;{}\n])\\s*)(?:final\\s+)?${javaTypes}\\s+([a-zA-Z_]\\w*)\\s*(=|;)`,
+    `(?<=^|[;{}\n])(\\s*)(?:final\\s+)?${javaTypes}\\s+([a-zA-Z_]\\w*)\\s*(?:\\[\\s*\\]\\s*)?(=|;)`,
     'gm'
   );
   code = code.replace(varDeclRegex, '$1let $2 $3');
 
   // Array literals with type: new int[]{1, 2, 3} or new String[]{"a"}
   code = code.replace(/new\s+[\w.]+\s*\[\s*\]\s*\{([^}]*)\}/g, '[$1]');
-  // new int[n]
-  code = code.replace(/new\s+(?:int|long|double|float|boolean|String|Object)\s*\[([^\]]+)\]/g, 'new Array($1).fill(0)');
+  // new byte[n] / new int[n] / new String[n]
+  code = code.replace(/new\s+byte\s*\[([^\]]+)\]/g, 'Buffer.alloc($1)');
+  code = code.replace(
+    /new\s+(?:int|long|double|float|short|char|boolean|String|Object|[A-Z][A-Za-z0-9_]*)\s*\[([^\]]+)\]/g,
+    'new Array($1).fill(null)'
+  );
 
-  // Direct Java array initializer: int[] nums = {1, 2, 3}; -> already has let nums = {1, 2, 3} -> convert {...} after =
+  // Direct Java array initializer: int[] nums = {1, 2, 3}; -> already has let nums = {1, 2, 3}
   code = code.replace(/=\s*\{([^{};]+)\}\s*;/g, (full, inner) => {
-    // Only convert if it looks like array items (no ':' key-value)
     if (!inner.includes(':')) return `= [${inner}];`;
     return full;
   });
 
-  // Instance field implicit `this.` binding for fields not shadowed by localParams
+  // Track locals, lambda params, and catch params so fields/static members don't clobber local identifiers
   const declaredLocals = new Set<string>(localParams);
   for (const m of code.matchAll(/\blet\s+([a-zA-Z_]\w*)/g)) {
     declaredLocals.add(m[1]);
   }
+  for (const m of code.matchAll(/\bcatch\s*\(\s*([a-zA-Z_]\w*)\s*\)/g)) {
+    declaredLocals.add(m[1]);
+  }
+  for (const m of code.matchAll(/\(([^()]*)\)\s*=>/g)) {
+    const rawParams = m[1].trim();
+    if (rawParams) {
+      for (const p of rawParams.split(',')) {
+        const cleanName = p.trim();
+        if (/^[a-zA-Z_]\w*$/.test(cleanName)) declaredLocals.add(cleanName);
+      }
+    }
+  }
+
   for (const field of instanceFields) {
     if (declaredLocals.has(field)) continue;
     const fRegex = new RegExp(`(?<!\\.)\\b${field}\\b(?!\\s*:)`, 'g');
@@ -919,6 +1638,19 @@ function transformJavaBlock(
     code = code.replace(mRegex, `this.${method}(`);
   }
 
+  // Bind unqualified static fields and static methods to ClassName.member
+  if (staticCtx) {
+    for (const sField of staticCtx.fields) {
+      if (declaredLocals.has(sField)) continue;
+      const sfRegex = new RegExp(`(?<!\\.)\\b${sField}\\b(?!\\s*:)`, 'g');
+      code = code.replace(sfRegex, `${staticCtx.className}.${sField}`);
+    }
+    for (const sMethod of staticCtx.methods) {
+      const smRegex = new RegExp(`(?<!\\.|new\\s+|function\\s+)\\b${sMethod}\\s*\\(`, 'g');
+      code = code.replace(smRegex, `${staticCtx.className}.${sMethod}(`);
+    }
+  }
+
   return code;
 }
 
@@ -926,55 +1658,59 @@ function transformJavaExpressions(expr: string): string {
   let code = expr;
 
   // Java lambdas: (a, b) -> ... or x -> ...
-  // Handle single-line block or expression lambdas carefully
   code = code.replace(/\(([^()]*)\)\s*->/g, '($1) =>');
   code = code.replace(/\b([a-zA-Z_]\w*)\s*->/g, '($1) =>');
 
-  // Method references: Class::method -> (x) => Class.method(x) or String::toUpperCase
+  // Java instanceof (supports boxed/primitive Strings, Numbers, Booleans, Collections & classes)
+  code = code.replace(
+    /(\b[A-Za-z_]\w*(?:\.[A-Za-z_]\w*(?:\([^)]*\))?)*|\d+(?:\.\d+)?|__JLIT_\d+__|\([^()]+\))\s+instanceof\s+([A-Za-z_]\w*)/g,
+    '__javaInstanceOf($1, "$2", typeof $2 !== "undefined" ? $2 : null)'
+  );
+
+  // Method references: Class::method
   code = code.replace(/\bString::toUpperCase\b/g, '(s) => s.toUpperCase()');
   code = code.replace(/\bString::toLowerCase\b/g, '(s) => s.toLowerCase()');
   code = code.replace(/\bSystem\.out::println\b/g, '(x) => System.out.println(x)');
-  code = code.replace(/([A-Za-z_]\w*)::([a-zA-Z_]\w*)/g, '(x) => x.$2 ? x.$2() : $1.$2(x)');
+  code = code.replace(/([A-Za-z_]\w*)::([a-zA-Z_]\w*)/g, '(x) => (x && x.$2 ? x.$2() : $1.$2(x))');
 
-  // Generic constructors: new ArrayList<>() -> new ArrayList(), new HashMap<String, Object>() -> new HashMap()
-  code = code.replace(/new\s+([A-Za-z_]\w*)\s*<[^>]*>\s*\(/g, 'new $1(');
+  // new String(bytes, ...) -> __javaNewString(bytes, ...)
+  code = code.replace(/\bnew\s+String\s*\(/g, '__javaNewString(');
+
+  // Generic constructors: new ArrayList<>() or new HashMap<String, List<String>>()
+  code = code.replace(
+    new RegExp(`new\\s+([A-Za-z_]\\w*)\\s*${GENERIC_ARGS_RE}\\s*\\(`, 'g'),
+    'new $1('
+  );
 
   // Float/Long literals: 10L -> 10, 3.14f -> 3.14
   code = code.replace(/\b(\d+)[lL]\b/g, '$1');
   code = code.replace(/\b(\d+(?:\.\d+)?)[fF]\b/g, '$1');
 
-  // Java casts: (int) x, (double) x, (String) x
-  code = code.replace(/\(\s*(?:int|long)\s*\)\s*/g, 'Math.trunc(');
-  // Wait: Math.trunc( needs closing paren! Instead use helper __castInt or avoid unclosed paren:
-  // Better: replace `(int) expr` safely only for simple tokens, or remove `(double)` / `(String)` casts
-  code = code.replace(/Math\.trunc\(/g, '((v)=>Math.trunc(v))('); // revert if tricky? Actually cleaner:
-  code = expr; // reset and do cast cleanly:
+  // Java casts
+  code = code.replace(
+    new RegExp(
+      `\\(\\s*(?:double|float|byte\\[\\]|String|Object|MultipartFile|List(?:${GENERIC_ARGS_RE})?|Map(?:${GENERIC_ARGS_RE})?|Set(?:${GENERIC_ARGS_RE})?|Student|Todo|Employee|Expense|User|Product|Order|Book|StoredFile|Enrollment)\\s*\\)\\s*`,
+      'g'
+    ),
+    ''
+  );
+  code = code.replace(
+    /\(\s*(?:int|long)\s*\)\s*([a-zA-Z_]\w*(?:\.[a-zA-Z_]\w*(?:\([^)]*\))?)?|\([^)]+\))/g,
+    'Math.trunc($1)'
+  );
 
-  // Re-run in exact safe order:
-  code = expr;
-  code = code.replace(/\(([^()]*)\)\s*->/g, '($1) =>');
-  code = code.replace(/\b([a-zA-Z_]\w*)\s*->/g, '($1) =>');
-  code = code.replace(/\bString::toUpperCase\b/g, '(s) => s.toUpperCase()');
-  code = code.replace(/\bString::toLowerCase\b/g, '(s) => s.toLowerCase()');
-  code = code.replace(/\bSystem\.out::println\b/g, '(x) => System.out.println(x)');
-  code = code.replace(/([A-Za-z_]\w*)::([a-zA-Z_]\w*)/g, '(x) => (x && x.$2 ? x.$2() : $1.$2(x))');
-  code = code.replace(/new\s+([A-Za-z_]\w*)\s*<[^>]*>\s*\(/g, 'new $1(');
-  code = code.replace(/\b(\d+)[lL]\b/g, '$1');
-  code = code.replace(/\b(\d+(?:\.\d+)?)[fF]\b/g, '$1');
-  code = code.replace(/\(\s*(?:double|float|String|Object|Student|Todo|Employee|Expense|User|Product|Order|Book)\s*\)\s*/g, '');
-  code = code.replace(/\(\s*(?:int|long)\s*\)\s*([a-zA-Z_]\w*(?:\.[a-zA-Z_]\w*(?:\([^)]*\))?)?|\([^)]+\))/g, 'Math.trunc($1)');
-
-  // Java string equality & helpers: .equals( -> .__equals(, .equalsIgnoreCase( -> .__equalsIgnoreCase(
+  // Java helpers
   code = code.replace(/\.equals\s*\(/g, '.__equals(');
   code = code.replace(/\.equalsIgnoreCase\s*\(/g, '.__equalsIgnoreCase(');
   code = code.replace(/\.isEmpty\s*\(\s*\)/g, '.__isEmpty()');
   code = code.replace(/\.isBlank\s*\(\s*\)/g, '.__isBlank()');
   code = code.replace(/\.contains\s*\(/g, '.__contains(');
+  code = code.replace(/\.replace\s*\(/g, '.__javaReplace(');
   code = code.replace(/\.size\s*\(\s*\)/g, '.__size()');
   code = code.replace(/\.length\s*\(\s*\)/g, '.length');
   code = code.replace(/\.toCharArray\s*\(\s*\)/g, '.split("")');
+  code = code.replace(/\.getBytes\s*\([^)]*\)/g, '.__getBytes()');
 
-  // String.format -> __stringFormat
   code = code.replace(/\bString\.format\s*\(/g, '__stringFormat(');
   code = code.replace(/\bString\.valueOf\s*\(/g, 'String(');
   code = code.replace(/\bInteger\.parseInt\s*\(/g, 'parseInt(');
@@ -992,35 +1728,150 @@ function createJavaStdLib(
 ) {
   let stdinIdx = 0;
 
-  // Polyfill helpers on String.prototype and Array.prototype inside isolated vm context ONLY
+  // Polyfill helpers inside isolated vm context ONLY (non-enumerable so JSON/Object.keys stay clean)
   const polyfillScript = `
-    String.prototype.__equals = function(other) { return String(this) === String(other); };
-    String.prototype.__equalsIgnoreCase = function(other) { return String(this).toLowerCase() === String(other).toLowerCase(); };
-    String.prototype.__isEmpty = function() { return this.length === 0; };
-    String.prototype.__isBlank = function() { return this.trim().length === 0; };
-    String.prototype.__contains = function(sub) { return this.includes(String(sub)); };
-    String.prototype.__size = function() { return this.length; };
-    String.prototype.charAt = function(i) { return this[i] ?? ''; };
-    Array.prototype.__size = function() { return this.length; };
-    Array.prototype.__isEmpty = function() { return this.length === 0; };
-    Array.prototype.__contains = function(item) { return this.includes(item); };
-    Array.prototype.add = function(item) { this.push(item); return true; };
-    Array.prototype.get = function(idx) {
-      if (idx < 0 || idx >= this.length) throw new Error('IndexOutOfBoundsException: Index ' + idx + ' out of bounds for length ' + this.length);
-      return this[idx];
-    };
-    Array.prototype.set = function(idx, val) {
-      if (idx < 0 || idx >= this.length) throw new Error('IndexOutOfBoundsException: Index ' + idx);
-      const old = this[idx]; this[idx] = val; return old;
-    };
-    Array.prototype.remove = function(idxOrObj) {
-      if (typeof idxOrObj === 'number') { return this.splice(idxOrObj, 1)[0]; }
-      const i = this.indexOf(idxOrObj);
-      if (i !== -1) { this.splice(i, 1); return true; }
-      return false;
-    };
-    Array.prototype.clear = function() { this.length = 0; };
-    Array.prototype.stream = function() { return new JavaStream([...this]); };
+    Object.defineProperty(Object.prototype, '__equals', {
+      value: function(other) { return this === other || (other !== null && other !== undefined && JSON.stringify(this) === JSON.stringify(other)); },
+      enumerable: false, configurable: true, writable: true
+    });
+    Object.defineProperty(Number.prototype, '__equals', {
+      value: function(other) { return other !== null && other !== undefined && Number(this) === Number(other); },
+      enumerable: false, configurable: true, writable: true
+    });
+    Object.defineProperty(Boolean.prototype, '__equals', {
+      value: function(other) { return Boolean(this) === Boolean(other); },
+      enumerable: false, configurable: true, writable: true
+    });
+    Object.defineProperty(String.prototype, '__equals', {
+      value: function(other) { return String(this) === String(other); },
+      enumerable: false, configurable: true, writable: true
+    });
+    Object.defineProperty(String.prototype, '__equalsIgnoreCase', {
+      value: function(other) { return String(this).toLowerCase() === String(other).toLowerCase(); },
+      enumerable: false, configurable: true, writable: true
+    });
+    Object.defineProperty(String.prototype, '__isEmpty', {
+      value: function() { return this.length === 0; },
+      enumerable: false, configurable: true, writable: true
+    });
+    Object.defineProperty(String.prototype, '__isBlank', {
+      value: function() { return this.trim().length === 0; },
+      enumerable: false, configurable: true, writable: true
+    });
+    Object.defineProperty(String.prototype, '__contains', {
+      value: function(sub) { return this.includes(String(sub)); },
+      enumerable: false, configurable: true, writable: true
+    });
+    Object.defineProperty(String.prototype, '__size', {
+      value: function() { return this.length; },
+      enumerable: false, configurable: true, writable: true
+    });
+    Object.defineProperty(String.prototype, '__getBytes', {
+      value: function() { return Buffer.from(String(this), 'utf8'); },
+      enumerable: false, configurable: true, writable: true
+    });
+    Object.defineProperty(String.prototype, '__javaReplace', {
+      value: function(target, replacement) {
+        return String(this).split(String(target)).join(String(replacement));
+      },
+      enumerable: false, configurable: true, writable: true
+    });
+    Object.defineProperty(String.prototype, 'replaceFirst', {
+      value: function(regex, replacement) {
+        return String(this).replace(new RegExp(String(regex)), String(replacement));
+      },
+      enumerable: false, configurable: true, writable: true
+    });
+    Object.defineProperty(String.prototype, 'compareTo', {
+      value: function(other) {
+        const a = String(this), b = String(other);
+        return a < b ? -1 : a > b ? 1 : 0;
+      },
+      enumerable: false, configurable: true, writable: true
+    });
+    Object.defineProperty(String.prototype, 'formatted', {
+      value: function(...args) { return __stringFormat(String(this), args); },
+      enumerable: false, configurable: true, writable: true
+    });
+    Object.defineProperty(Error.prototype, 'getMessage', {
+      value: function() { return this.message || String(this); },
+      enumerable: false, configurable: true, writable: true
+    });
+    Object.defineProperty(Boolean, 'parseBoolean', {
+      value: function(s) { return String(s).toLowerCase() === 'true'; },
+      enumerable: false, configurable: true, writable: true
+    });
+    Object.defineProperty(String, 'join', {
+      value: function(delim, ...items) {
+        const d = String(delim ?? '');
+        if (items.length === 1 && items[0] && typeof items[0][Symbol.iterator] === 'function' && typeof items[0] !== 'string') {
+          return [...items[0]].map(String).join(d);
+        }
+        return items.map(String).join(d);
+      },
+      enumerable: false, configurable: true, writable: true
+    });
+    Object.defineProperty(String.prototype, 'charAt', {
+      value: function(i) { return this[i] ?? ''; },
+      enumerable: false, configurable: true, writable: true
+    });
+    Object.defineProperty(Array.prototype, '__size', {
+      value: function() { return this.length; },
+      enumerable: false, configurable: true, writable: true
+    });
+    Object.defineProperty(Array.prototype, '__isEmpty', {
+      value: function() { return this.length === 0; },
+      enumerable: false, configurable: true, writable: true
+    });
+    Object.defineProperty(Array.prototype, '__contains', {
+      value: function(item) { return this.includes(item); },
+      enumerable: false, configurable: true, writable: true
+    });
+    Object.defineProperty(Array.prototype, 'add', {
+      value: function(item) { this.push(item); return true; },
+      enumerable: false, configurable: true, writable: true
+    });
+    Object.defineProperty(Array.prototype, 'addAll', {
+      value: function(other) {
+        if (other && typeof other[Symbol.iterator] === 'function') {
+          for (const x of other) this.push(x);
+          return true;
+        }
+        return false;
+      },
+      enumerable: false, configurable: true, writable: true
+    });
+    Object.defineProperty(Array.prototype, 'get', {
+      value: function(idx) {
+        if (idx < 0 || idx >= this.length) throw new Error('IndexOutOfBoundsException: Index ' + idx + ' out of bounds for length ' + this.length);
+        return this[idx];
+      },
+      enumerable: false, configurable: true, writable: true
+    });
+    Object.defineProperty(Array.prototype, 'set', {
+      value: function(idx, val) {
+        if (idx < 0 || idx >= this.length) throw new Error('IndexOutOfBoundsException: Index ' + idx);
+        const old = this[idx]; this[idx] = val; return old;
+      },
+      enumerable: false, configurable: true, writable: true
+    });
+    Object.defineProperty(Array.prototype, 'remove', {
+      value: function(idxOrObj) {
+        if (typeof idxOrObj === 'number') { return this.splice(idxOrObj, 1)[0]; }
+        const i = this.indexOf(idxOrObj);
+        if (i !== -1) { this.splice(i, 1); return true; }
+        return false;
+      },
+      enumerable: false, configurable: true, writable: true
+    });
+    Object.defineProperty(Array.prototype, 'clear', {
+      value: function() { this.length = 0; },
+      enumerable: false, configurable: true, writable: true
+    });
+    Object.defineProperty(Array.prototype, 'stream', {
+      value: function() { return new JavaStream([...this]); },
+      enumerable: false, configurable: true, writable: true
+    });
   `;
 
   function formatPrintf(fmt: string, args: unknown[]): string {
@@ -1048,10 +1899,19 @@ function createJavaStdLib(
     size() {
       return this.length;
     }
+    __size() {
+      return this.length;
+    }
     isEmpty() {
       return this.length === 0;
     }
+    __isEmpty() {
+      return this.length === 0;
+    }
     contains(item: unknown) {
+      return this.includes(item);
+    }
+    __contains(item: unknown) {
       return this.includes(item);
     }
     add(itemOrIdx: unknown, maybeItem?: unknown) {
@@ -1084,6 +1944,16 @@ function createJavaStdLib(
       }
       return false;
     }
+    addAll(other: Iterable<unknown>) {
+      if (other && typeof other[Symbol.iterator] === 'function') {
+        for (const item of other) this.push(item);
+        return true;
+      }
+      return false;
+    }
+    subList(from: number, to: number) {
+      return new ArrayList(this.slice(from, to));
+    }
     removeIf(pred: (item: unknown) => boolean) {
       const before = this.length;
       for (let i = this.length - 1; i >= 0; i--) {
@@ -1109,6 +1979,29 @@ function createJavaStdLib(
       const prev = this.store.get(key) ?? null;
       this.store.set(key, v);
       return prev;
+    }
+    putIfAbsent(k: unknown, v: unknown) {
+      const key = String(k);
+      if (this.store.has(key)) return this.store.get(key);
+      this.store.set(key, v);
+      return null;
+    }
+    computeIfAbsent(k: unknown, fn: (key: string) => unknown) {
+      const key = String(k);
+      if (this.store.has(key)) return this.store.get(key);
+      const val = fn(key);
+      this.store.set(key, val);
+      return val;
+    }
+    __javaReplace(k: unknown, v: unknown) {
+      const key = String(k);
+      if (!this.store.has(key)) return null;
+      const prev = this.store.get(key);
+      this.store.set(key, v);
+      return prev;
+    }
+    forEach(fn: (k: string, v: unknown) => void) {
+      for (const [k, v] of this.store.entries()) fn(k, v);
     }
     get(k: unknown) {
       const key = String(k);
@@ -1161,6 +2054,9 @@ function createJavaStdLib(
     }
     clear() {
       this.store.clear();
+    }
+    toString() {
+      return `{${[...this.store.entries()].map(([k, v]) => `${k}=${v}`).join(', ')}}`;
     }
     toJSON() {
       const obj: Record<string, unknown> = {};
@@ -1298,9 +2194,32 @@ function createJavaStdLib(
     forEach(fn: (x: unknown) => void) {
       this.items.forEach(fn);
     }
-    collect(collector?: { type: string; delim?: string }) {
+    collect(collector?: { type: string; delim?: string; classifier?: (x: unknown) => unknown; downstream?: { type: string } }) {
       if (collector?.type === 'joining') {
         return this.items.map(String).join(collector.delim ?? '');
+      }
+      if (collector?.type === 'set') {
+        const s = new HashSet();
+        this.items.forEach((x) => s.add(x));
+        return s;
+      }
+      if (collector?.type === 'groupingBy' && collector.classifier) {
+        const groups = new Map<unknown, unknown[]>();
+        for (const item of this.items) {
+          const k = collector.classifier(item);
+          const arr = groups.get(k) || [];
+          arr.push(item);
+          groups.set(k, arr);
+        }
+        const map = new HashMap();
+        for (const [k, arr] of groups.entries()) {
+          if (collector.downstream?.type === 'counting') {
+            map.put(k, arr.length);
+          } else {
+            map.put(k, new ArrayList(arr));
+          }
+        }
+        return map;
       }
       return new ArrayList(this.items);
     }
@@ -1309,42 +2228,124 @@ function createJavaStdLib(
     }
   }
 
-  class JavaResponseEntity {
+  class JavaMultipartFile {
     constructor(
-      public statusCode: number,
-      public bodyValue: unknown
+      private fieldName: string,
+      private originalFilename: string,
+      private mimeType: string,
+      private dataBuffer: Buffer
     ) {}
+    getName() {
+      return this.fieldName;
+    }
+    getOriginalFilename() {
+      return this.originalFilename;
+    }
+    getContentType() {
+      return this.mimeType || 'application/octet-stream';
+    }
+    getSize() {
+      return this.dataBuffer.length;
+    }
+    __size() {
+      return this.dataBuffer.length;
+    }
+    isEmpty() {
+      return this.dataBuffer.length === 0;
+    }
+    __isEmpty() {
+      return this.dataBuffer.length === 0;
+    }
+    getBytes() {
+      return Buffer.from(this.dataBuffer);
+    }
+    getInputStream() {
+      return {
+        readAllBytes: () => Buffer.from(this.dataBuffer),
+      };
+    }
+    transferTo(destPath: string) {
+      virtualFiles[String(destPath)] = this.dataBuffer.toString('base64');
+    }
+  }
+
+  class JavaResponseEntity {
+    public statusCode: number;
+    public bodyValue: unknown;
+    public headers: Record<string, string>;
+    constructor(arg0?: unknown, arg1?: unknown, arg2?: unknown) {
+      const isHttpStatus = (x: unknown): x is { value: number } =>
+        Boolean(
+          x &&
+            typeof x === 'object' &&
+            typeof (x as { value?: unknown }).value === 'number' &&
+            Object.keys(x as object).length === 1
+        );
+      this.headers = {};
+      if (arg1 === undefined && arg2 === undefined) {
+        if (isHttpStatus(arg0)) {
+          this.statusCode = arg0.value;
+          this.bodyValue = null;
+        } else {
+          this.statusCode = 200;
+          this.bodyValue = arg0 ?? null;
+        }
+      } else if (arg2 === undefined) {
+        if (isHttpStatus(arg1)) {
+          // Spring signature: new ResponseEntity<>(body, HttpStatus.CREATED)
+          this.bodyValue = arg0 ?? null;
+          this.statusCode = arg1.value;
+        } else if (typeof arg0 === 'number') {
+          this.statusCode = arg0;
+          this.bodyValue = arg1 ?? null;
+        } else if (isHttpStatus(arg0)) {
+          this.statusCode = arg0.value;
+          this.bodyValue = arg1 ?? null;
+        } else {
+          this.statusCode = 200;
+          this.bodyValue = arg0 ?? null;
+        }
+      } else {
+        this.statusCode = typeof arg0 === 'number' ? arg0 : isHttpStatus(arg2) ? arg2.value : 200;
+        this.bodyValue = typeof arg0 === 'number' ? arg1 : arg0;
+        if (typeof arg2 === 'object' && arg2 && !isHttpStatus(arg2)) {
+          this.headers = { ...(arg2 as Record<string, string>) };
+        }
+      }
+    }
+    header(name: string, value: string) {
+      this.headers[String(name)] = String(value);
+      return this;
+    }
+    contentType(ct: unknown) {
+      this.headers['Content-Type'] = String(ct || 'application/octet-stream');
+      return this;
+    }
+    body(b: unknown) {
+      this.bodyValue = b;
+      return this;
+    }
+    build() {
+      return this;
+    }
     static ok(body?: unknown) {
       return new JavaResponseEntity(200, body ?? null);
     }
     static status(codeOrHttp: number | { value: number }) {
       const code = typeof codeOrHttp === 'number' ? codeOrHttp : codeOrHttp.value;
-      return {
-        body: (b: unknown) => new JavaResponseEntity(code, b),
-        build: () => new JavaResponseEntity(code, null),
-      };
+      return new JavaResponseEntity(code, null);
     }
-    static created() {
-      return {
-        body: (b: unknown) => new JavaResponseEntity(201, b),
-        build: () => new JavaResponseEntity(201, null),
-      };
+    static created(_uri?: unknown) {
+      return new JavaResponseEntity(201, null);
     }
     static notFound() {
-      return {
-        build: () => new JavaResponseEntity(404, null),
-      };
+      return new JavaResponseEntity(404, null);
     }
     static badRequest() {
-      return {
-        body: (b: unknown) => new JavaResponseEntity(400, b),
-        build: () => new JavaResponseEntity(400, null),
-      };
+      return new JavaResponseEntity(400, null);
     }
     static noContent() {
-      return {
-        build: () => new JavaResponseEntity(204, null),
-      };
+      return new JavaResponseEntity(204, null);
     }
   }
 
@@ -1379,6 +2380,13 @@ function createJavaStdLib(
       this.buf += String(val);
       return this;
     }
+    replace(start: number, end: number, str: string) {
+      this.buf = this.buf.slice(0, start) + String(str) + this.buf.slice(end);
+      return this;
+    }
+    __javaReplace(start: number, end: number, str: string) {
+      return this.replace(start, end, str);
+    }
     reverse() {
       this.buf = this.buf.split('').reverse().join('');
       return this;
@@ -1386,7 +2394,7 @@ function createJavaStdLib(
     toString() {
       return this.buf;
     }
-    length() {
+    get length() {
       return this.buf.length;
     }
   }
@@ -1503,6 +2511,19 @@ function createJavaStdLib(
       asList: (...args: unknown[]) => new ArrayList(args),
       toString: (arr: unknown[]) => `[${(arr || []).join(', ')}]`,
       sort: (arr: unknown[]) => (arr || []).sort((a, b) => Number(a) - Number(b)),
+      stream: (arr: unknown[]) => new JavaStream([...(arr || [])]),
+    },
+    IntStream: {
+      range: (start: number, end: number) => {
+        const items: number[] = [];
+        for (let x = start; x < end; x++) items.push(x);
+        return new JavaStream(items);
+      },
+      rangeClosed: (start: number, end: number) => {
+        const items: number[] = [];
+        for (let x = start; x <= end; x++) items.push(x);
+        return new JavaStream(items);
+      },
     },
     Collections: {
       sort: (list: unknown[]) =>
@@ -1533,6 +2554,12 @@ function createJavaStdLib(
       toList: () => ({ type: 'list' }),
       toSet: () => ({ type: 'set' }),
       joining: (delim = '') => ({ type: 'joining', delim }),
+      groupingBy: (classifier: (x: unknown) => unknown, downstream?: { type: string }) => ({
+        type: 'groupingBy',
+        classifier,
+        downstream,
+      }),
+      counting: () => ({ type: 'counting' }),
     },
     ResponseEntity: JavaResponseEntity,
     HttpStatus: {
@@ -1543,10 +2570,31 @@ function createJavaStdLib(
       UNAUTHORIZED: { value: 401 },
       FORBIDDEN: { value: 403 },
       NOT_FOUND: { value: 404 },
+      CONFLICT: { value: 409 },
     },
     Scanner,
     StringBuilder,
     Math,
+    Character: {
+      isDigit: (ch: string) => /^[0-9]$/.test(String(ch)),
+      isLetter: (ch: string) => /^[a-zA-Z]$/.test(String(ch)),
+      isLetterOrDigit: (ch: string) => /^[a-zA-Z0-9]$/.test(String(ch)),
+      isWhitespace: (ch: string) => /^\s$/.test(String(ch)),
+      isUpperCase: (ch: string) => /^[A-Z]$/.test(String(ch)),
+      isLowerCase: (ch: string) => /^[a-z]$/.test(String(ch)),
+      toUpperCase: (ch: string) => String(ch).toUpperCase(),
+      toLowerCase: (ch: string) => String(ch).toLowerCase(),
+    },
+    Double: {
+      compare: (a: number, b: number) => (Number(a) < Number(b) ? -1 : Number(a) > Number(b) ? 1 : 0),
+      parseDouble: (s: unknown) => parseFloat(String(s)),
+      valueOf: (v: unknown) => Number(v),
+    },
+    Integer: {
+      compare: (a: number, b: number) => (Math.trunc(Number(a)) < Math.trunc(Number(b)) ? -1 : Math.trunc(Number(a)) > Math.trunc(Number(b)) ? 1 : 0),
+      parseInt: (s: unknown) => parseInt(String(s), 10),
+      valueOf: (v: unknown) => Math.trunc(Number(v)),
+    },
     UUID: {
       randomUUID: () => ({ toString: () => crypto.randomUUID() }),
     },
@@ -1615,6 +2663,88 @@ function createJavaStdLib(
         }
       },
     },
+    Buffer,
+    MultipartFile: JavaMultipartFile,
+    MediaType: {
+      MULTIPART_FORM_DATA_VALUE: 'multipart/form-data',
+      APPLICATION_JSON_VALUE: 'application/json',
+      APPLICATION_OCTET_STREAM_VALUE: 'application/octet-stream',
+      APPLICATION_OCTET_STREAM: 'application/octet-stream',
+      TEXT_PLAIN_VALUE: 'text/plain',
+      TEXT_PLAIN: 'text/plain',
+      IMAGE_PNG_VALUE: 'image/png',
+      IMAGE_PNG: 'image/png',
+      IMAGE_JPEG_VALUE: 'image/jpeg',
+      IMAGE_JPEG: 'image/jpeg',
+      APPLICATION_PDF_VALUE: 'application/pdf',
+      parseMediaType: (val: unknown) => String(val || 'application/octet-stream'),
+    },
+    HttpHeaders: {
+      CONTENT_DISPOSITION: 'Content-Disposition',
+      CONTENT_TYPE: 'Content-Type',
+      AUTHORIZATION: 'Authorization',
+    },
+    StandardCharsets: {
+      UTF_8: 'utf8',
+    },
+    Base64: {
+      getEncoder: () => ({
+        encodeToString: (buf: unknown) =>
+          Buffer.isBuffer(buf) || buf instanceof Uint8Array
+            ? Buffer.from(buf).toString('base64')
+            : Buffer.from(String(buf ?? ''), 'utf8').toString('base64'),
+      }),
+      getDecoder: () => ({
+        decode: (b64: unknown) => Buffer.from(String(b64 ?? ''), 'base64'),
+      }),
+    },
+    Objects: {
+      equals: (a: unknown, b: unknown) => a === b,
+      nonNull: (a: unknown) => a !== null && a !== undefined,
+      isNull: (a: unknown) => a === null || a === undefined,
+      requireNonNull: (a: unknown, msg = 'NullPointerException') => {
+        if (a === null || a === undefined) throw new Error(msg);
+        return a;
+      },
+    },
+    __truncInt: (v: unknown) => (typeof v === 'number' ? Math.trunc(v) : v),
+    __javaInstanceOf: (val: unknown, typeName: string, ctor: unknown) => {
+      if (val === null || val === undefined) return false;
+      if (typeName === 'String') return typeof val === 'string';
+      if (typeName === 'Integer' || typeName === 'Long') return typeof val === 'number' && Number.isInteger(val);
+      if (typeName === 'Double' || typeName === 'Float' || typeName === 'Number') return typeof val === 'number';
+      if (typeName === 'Boolean') return typeof val === 'boolean';
+      if (typeName === 'List' || typeName === 'ArrayList') return Array.isArray(val);
+      if (typeName === 'Map' || typeName === 'HashMap') return val instanceof HashMap;
+      if (typeName === 'Set' || typeName === 'HashSet') return val instanceof HashSet;
+      if (typeof ctor === 'function') return val instanceof (ctor as new (...a: unknown[]) => unknown);
+      return false;
+    },
+    __javaNewString: (val: unknown, _charset?: unknown) => {
+      if (Buffer.isBuffer(val) || val instanceof Uint8Array) {
+        return Buffer.from(val).toString('utf8');
+      }
+      return val === undefined ? '' : String(val);
+    },
+    __convertToJavaMap: (obj: unknown): unknown => {
+      if (Array.isArray(obj)) {
+        return new ArrayList(obj);
+      }
+      if (obj && typeof obj === 'object') {
+        const m = new HashMap();
+        for (const [k, v] of Object.entries(obj as Record<string, unknown>)) {
+          m.put(k, v);
+        }
+        return m;
+      }
+      return new HashMap();
+    },
+    __createMultipartFile: (
+      fieldName: string,
+      originalFilename: string,
+      mimeType: string,
+      dataBuffer: Buffer
+    ) => new JavaMultipartFile(fieldName, originalFilename, mimeType, dataBuffer),
     Exception: Error,
     RuntimeException: Error,
     IllegalArgumentException: class IllegalArgumentException extends Error {
@@ -1622,15 +2752,35 @@ function createJavaStdLib(
         super(msg);
         this.name = 'IllegalArgumentException';
       }
+      getMessage() {
+        return this.message;
+      }
     },
     ResourceNotFoundException: class ResourceNotFoundException extends Error {
       constructor(msg: string) {
         super(msg);
         this.name = 'ResourceNotFoundException';
       }
+      getMessage() {
+        return this.message;
+      }
     },
     ArithmeticException: Error,
     NullPointerException: Error,
+    GeminiClient: {
+      generate: (systemInstruction: string, prompt: string) =>
+        `__JAVALAB_AI_REQ__${JSON.stringify({
+          model: 'gemini-4-hydrogen',
+          systemInstruction: String(systemInstruction || ''),
+          prompt: String(prompt || ''),
+        })}`,
+      ask: (prompt: string) =>
+        `__JAVALAB_AI_REQ__${JSON.stringify({
+          model: 'gemini-4-hydrogen',
+          systemInstruction: 'You are a helpful Java and Spring Boot assistant. Explain things in simple, easy English.',
+          prompt: String(prompt || ''),
+        })}`,
+    },
     __createJpaRepository: createJpaRepository,
   };
 
@@ -1801,16 +2951,18 @@ export function startSpringBootServer(
       }
     }
 
-    // 3. Controllers (@RestController / @Controller / @RestControllerAdvice)
+    // 3. Controllers (@RestController / @Controller / @RestControllerAdvice / @ControllerAdvice)
     const controllerInstances: Record<string, unknown> = {};
     const routes: SpringBootRuntime['routes'] = [];
+    const exceptionAdvices: SpringBootRuntime['exceptionAdvices'] = [];
 
     for (const cls of classes) {
       if (
         !cls.isInterface &&
         (cls.annotations.includes('RestController') ||
           cls.annotations.includes('Controller') ||
-          cls.annotations.includes('RestControllerAdvice'))
+          cls.annotations.includes('RestControllerAdvice') ||
+          cls.annotations.includes('ControllerAdvice'))
       ) {
         const deps = cls.constructorDeps.map((d) => beanInstances[d.typeName] ?? null);
         (ctx as Record<string, unknown>).__ctorArgs = deps;
@@ -1823,17 +2975,36 @@ export function startSpringBootServer(
         controllerInstances[cls.name] = instance;
         beanInstances[cls.name] = instance;
 
+        if (cls.annotations.includes('RestControllerAdvice') || cls.annotations.includes('ControllerAdvice')) {
+          if (cls.exceptionHandlers.length > 0) {
+            exceptionAdvices.push({ adviceName: cls.name, handlers: cls.exceptionHandlers });
+          }
+        }
+
         for (const r of cls.routes) {
           routes.push({
             httpMethod: r.httpMethod,
             fullPath: r.fullPath,
             controllerName: cls.name,
             methodName: r.methodName,
+            corsOrigin: r.corsOrigin || cls.corsOrigin,
             route: r,
           });
         }
       }
     }
+
+    // Parse optional CORS config class or application.properties
+    let globalCorsOrigin: string | undefined;
+    for (const cls of classes) {
+      if (cls.interfaces.includes('WebMvcConfigurer') || /allowedOrigins\s*\(\s*"([^"]+)"/.test(cls.rawSource)) {
+        const m = cls.rawSource.match(/allowedOrigins\s*\(\s*"([^"]+)"/);
+        if (m) globalCorsOrigin = m[1];
+      }
+    }
+    const propsFile = files.find((f) => f.name === 'application.properties');
+    const portMatch = propsFile?.content.match(/^\s*server\.port\s*=\s*(\d+)/m);
+    const serverPort = portMatch ? Number(portMatch[1]) : 8080;
 
     const appClass = classes.find((c) => c.annotations.includes('SpringBootApplication')) || classes[0];
     const startedAt = Date.now();
@@ -1843,9 +3014,11 @@ export function startSpringBootServer(
       workspaceKey,
       running: true,
       startedAt,
-      port: 8080,
+      port: serverPort,
       classes,
       routes,
+      exceptionAdvices,
+      globalCorsOrigin,
       vmContext: ctx,
       controllerInstances,
       sqlTables,
@@ -1860,7 +3033,7 @@ export function startSpringBootServer(
         ' :: Spring Boot ::                (v3.3.4)',
         '',
         `INFO  --- [main] ${appClass?.name || 'Application'} : Starting ${appClass?.name || 'Application'} using Java 21`,
-        `INFO  --- [main] o.s.b.w.embedded.tomcat.TomcatWebServer : Tomcat initialized with port 8080 (http)`,
+        `INFO  --- [main] o.s.b.w.embedded.tomcat.TomcatWebServer : Tomcat initialized with port ${serverPort} (http)`,
         `INFO  --- [main] RequestMappingHandlerMapping : Mapped ${routes.length} endpoint(s): ${routes.map((r) => `${r.httpMethod} ${r.fullPath}`).join(', ') || 'none'}`,
         `INFO  --- [main] ${appClass?.name || 'Application'} : Started ${appClass?.name || 'Application'} in ${(compileTimeMs / 1000 + 0.42).toFixed(2)} seconds`,
       ],
@@ -1876,7 +3049,7 @@ export function startSpringBootServer(
       compileTimeMs,
       runTimeMs: Date.now() - startedAt,
       serverStarted: true,
-      serverPort: 8080,
+      serverPort,
       endpoints: routes.map((r) => ({
         method: r.httpMethod,
         path: r.fullPath,
@@ -1992,6 +3165,9 @@ function validateBeanFields(
 function serializeJavaValue(val: unknown): unknown {
   if (val === null || val === undefined) return null;
   if (typeof val !== 'object') return val;
+  if (Buffer.isBuffer(val) || val instanceof Uint8Array) {
+    return Buffer.from(val).toString('base64');
+  }
   if (Array.isArray(val)) return val.map(serializeJavaValue);
   if (typeof (val as { toJSON?: () => unknown }).toJSON === 'function') {
     return serializeJavaValue((val as { toJSON: () => unknown }).toJSON());
@@ -2010,10 +3186,13 @@ export function invokeSpringBootEndpoint(
   method: string,
   rawUrl: string,
   body?: unknown,
-  headers: Record<string, string> = {}
+  headers: Record<string, string> = {},
+  multipart?: MultipartPayload
 ): {
   status: number;
   body: unknown;
+  headers?: Record<string, string>;
+  isBinary?: boolean;
   latencyMs: number;
   logLine: string;
 } {
@@ -2077,8 +3256,45 @@ export function invokeSpringBootEndpoint(
     for (const p of matchedRoute.route.params) {
       if (p.kind === 'path') {
         args.push(convertArgType(pathVars[p.name], p.type));
+      } else if (p.kind === 'file') {
+        const uploaded =
+          multipart?.files?.[p.name] ??
+          Object.values(multipart?.files || {})[0];
+        if (!uploaded && p.required) {
+          return {
+            status: 400,
+            body: {
+              status: 400,
+              error: 'Bad Request',
+              message: `Required multipart file '${p.name}' is not present`,
+            },
+            latencyMs: Date.now() - start,
+            logLine: `${upperMethod} ${reqPath} -> 400 Missing MultipartFile '${p.name}'`,
+          };
+        }
+        if (uploaded) {
+          const factory = (runtime.vmContext as Record<string, unknown>).__createMultipartFile as (
+            field: string,
+            origName: string,
+            ct: string,
+            buf: Buffer
+          ) => unknown;
+          args.push(
+            factory(
+              uploaded.fieldName,
+              uploaded.originalFilename,
+              uploaded.contentType,
+              uploaded.buffer
+            )
+          );
+        } else {
+          args.push(null);
+        }
       } else if (p.kind === 'query') {
-        const raw = parsedUrl.searchParams.get(p.name) ?? p.defaultValue;
+        const raw =
+          parsedUrl.searchParams.get(p.name) ??
+          multipart?.fields?.[p.name] ??
+          p.defaultValue;
         if ((raw === null || raw === undefined) && p.required) {
           return {
             status: 400,
@@ -2101,7 +3317,8 @@ export function invokeSpringBootEndpoint(
             logLine: `${upperMethod} ${reqPath} -> 400 Missing @RequestBody`,
           };
         }
-        const targetClass = runtime.classes.find((c) => c.name === p.type);
+        const rawType = p.type.replace(/<[\s\S]*>$/, '').trim();
+        const targetClass = runtime.classes.find((c) => c.name === rawType);
         if (p.validate) {
           const valErrors = validateBeanFields(targetClass, body as Record<string, unknown>);
           if (valErrors.length > 0) {
@@ -2117,8 +3334,13 @@ export function invokeSpringBootEndpoint(
             };
           }
         }
-        // Hydrate target Java class instance if defined in sandbox
-        if (targetClass && (runtime.vmContext as Record<string, unknown>)[targetClass.name]) {
+        // Hydrate target Java class instance or HashMap if defined in sandbox
+        if (/\b(?:Map|HashMap)\b/.test(rawType)) {
+          const toMap = (runtime.vmContext as Record<string, unknown>).__convertToJavaMap as (
+            obj: unknown
+          ) => unknown;
+          args.push(toMap(body));
+        } else if (targetClass && (runtime.vmContext as Record<string, unknown>)[targetClass.name]) {
           (runtime.vmContext as Record<string, unknown>).__bodyInput = body;
           const instance = vm.runInContext(
             `Object.assign(new ${targetClass.name}(), __bodyInput)`,
@@ -2147,6 +3369,7 @@ export function invokeSpringBootEndpoint(
 
     let statusCode = matchedRoute.route.responseStatus ?? 200;
     let payload = rawResult;
+    let responseHeaders: Record<string, string> | undefined;
 
     if (
       rawResult &&
@@ -2156,6 +3379,33 @@ export function invokeSpringBootEndpoint(
     ) {
       statusCode = Number((rawResult as { statusCode: number }).statusCode);
       payload = (rawResult as { bodyValue: unknown }).bodyValue;
+      const h = (rawResult as { headers?: Record<string, string> }).headers;
+      if (h && Object.keys(h).length > 0) {
+        responseHeaders = { ...h };
+      }
+    }
+
+    const effectiveCors = matchedRoute.corsOrigin || runtime.globalCorsOrigin;
+    if (effectiveCors) {
+      responseHeaders = {
+        ...(responseHeaders || {}),
+        'Access-Control-Allow-Origin': effectiveCors,
+        'Access-Control-Allow-Methods': 'GET, POST, PUT, PATCH, DELETE, OPTIONS',
+        'Access-Control-Allow-Headers': 'Content-Type, Authorization, X-Api-Key',
+      };
+    }
+
+    if (Buffer.isBuffer(payload) || payload instanceof Uint8Array) {
+      const buf = Buffer.isBuffer(payload) ? payload : Buffer.from(payload);
+      const latencyMs = Date.now() - start;
+      return {
+        status: statusCode,
+        body: buf,
+        headers: responseHeaders,
+        isBinary: true,
+        latencyMs,
+        logLine: `${upperMethod} ${reqPath} -> ${statusCode} (${buf.length} bytes, ${latencyMs}ms)`,
+      };
     }
 
     const serialized = serializeJavaValue(payload);
@@ -2163,13 +3413,73 @@ export function invokeSpringBootEndpoint(
     return {
       status: statusCode,
       body: serialized,
+      headers: responseHeaders,
       latencyMs,
       logLine: `${upperMethod} ${reqPath} -> ${statusCode} (${latencyMs}ms)`,
     };
   } catch (err) {
-    const msg = err instanceof Error ? err.message : String(err);
-    const isNotFound = /not found|NoSuchElementException|ResourceNotFoundException/i.test(msg);
-    const isBadReq = /IllegalArgumentException|TypeMismatch|Validation/i.test(msg);
+    const errObj = err && typeof err === 'object' ? (err as { name?: string; message?: string }) : null;
+    const errName = errObj?.name || 'Error';
+    const msg = errObj?.message ?? String(err);
+    const combined = `${errName}: ${msg}`;
+
+    // Dispatch to @RestControllerAdvice / @ControllerAdvice @ExceptionHandler if registered
+    for (const advice of runtime.exceptionAdvices) {
+      const handler =
+        advice.handlers.find((h) => h.exceptionTypes.includes(errName)) ||
+        advice.handlers.find((h) => h.exceptionTypes.includes('RuntimeException')) ||
+        advice.handlers.find((h) => h.exceptionTypes.includes('Exception'));
+
+      if (handler) {
+        try {
+          const adviceInstance = runtime.controllerInstances[advice.adviceName];
+          (runtime.vmContext as Record<string, unknown>).__activeAdvice = adviceInstance;
+          (runtime.vmContext as Record<string, unknown>).__caughtErr =
+            err instanceof Error ? err : new Error(msg);
+          const adviceRes = vm.runInContext(
+            `__activeAdvice.${handler.methodName}(__caughtErr)`,
+            runtime.vmContext,
+            { timeout: 1000 }
+          );
+
+          let adviceStatus =
+            handler.responseStatus ??
+            (/ResourceNotFoundException|NoSuchElementException/i.test(errName)
+              ? 404
+              : /IllegalArgumentException/i.test(errName)
+              ? 400
+              : 500);
+          let advicePayload = adviceRes;
+          let adviceHeaders: Record<string, string> | undefined;
+
+          if (
+            adviceRes &&
+            typeof adviceRes === 'object' &&
+            'statusCode' in (adviceRes as Record<string, unknown>) &&
+            'bodyValue' in (adviceRes as Record<string, unknown>)
+          ) {
+            adviceStatus = Number((adviceRes as { statusCode: number }).statusCode);
+            advicePayload = (adviceRes as { bodyValue: unknown }).bodyValue;
+            const h = (adviceRes as { headers?: Record<string, string> }).headers;
+            if (h && Object.keys(h).length > 0) adviceHeaders = { ...h };
+          }
+
+          const latencyMs = Date.now() - start;
+          return {
+            status: adviceStatus,
+            body: serializeJavaValue(advicePayload),
+            headers: adviceHeaders,
+            latencyMs,
+            logLine: `${upperMethod} ${reqPath} -> ${adviceStatus} (@ExceptionHandler ${handler.methodName})`,
+          };
+        } catch {
+          // Fall through to default Spring Boot error JSON if advice handler itself fails
+        }
+      }
+    }
+
+    const isNotFound = /not found|NoSuchElementException|ResourceNotFoundException/i.test(combined);
+    const isBadReq = /IllegalArgumentException|TypeMismatch|Validation/i.test(combined);
     const status = isNotFound ? 404 : isBadReq ? 400 : 500;
     const latencyMs = Date.now() - start;
     return {
@@ -2199,6 +3509,19 @@ export function executeSqlCommand(
     return { success: true, rows: tables, message: `${tables.length} table(s) found.` };
   }
 
+  const descMatch = sql.match(/^(?:DESC|DESCRIBE)\s+([a-zA-Z_]\w*)$/i);
+  if (descMatch) {
+    const tbl = descMatch[1].toLowerCase();
+    const table = sqlTables[tbl];
+    if (!table) return { success: false, message: `ERROR 1146 (42S02): Table '${tbl}' doesn't exist` };
+    const sample = table[0] || {};
+    const fields = Object.keys(sample).map((k) => ({
+      Field: k,
+      Type: typeof sample[k] === 'number' ? 'DOUBLE / BIGINT' : 'VARCHAR(255)',
+    }));
+    return { success: true, rows: fields, message: `${fields.length} column(s) in '${tbl}'.` };
+  }
+
   const createMatch = sql.match(/^CREATE\s+TABLE\s+(?:IF\s+NOT\s+EXISTS\s+)?([a-zA-Z_]\w*)/i);
   if (createMatch) {
     const tbl = createMatch[1].toLowerCase();
@@ -2207,19 +3530,61 @@ export function executeSqlCommand(
   }
 
   const selectMatch = sql.match(
-    /^SELECT\s+(.+?)\s+FROM\s+([a-zA-Z_]\w*)(?:\s+WHERE\s+([a-zA-Z_]\w*)\s*=\s*['"]?([^'"]+)['"]?)?$/i
+    /^SELECT\s+(.+?)\s+FROM\s+([a-zA-Z_]\w*)(?:\s+WHERE\s+([a-zA-Z_]\w*)\s*(=|!=|<>|>=|<=|>|<|LIKE)\s*['"]?([^'"]+?)['"]?)?(?:\s+ORDER\s+BY\s+([a-zA-Z_]\w*)(?:\s+(ASC|DESC))?)?(?:\s+LIMIT\s+(\d+))?$/i
   );
   if (selectMatch) {
     const colsRaw = selectMatch[1].trim();
     const tbl = selectMatch[2].toLowerCase();
     const whereCol = selectMatch[3];
-    const whereVal = selectMatch[4];
+    const whereOp = (selectMatch[4] || '=').toUpperCase();
+    const whereVal = selectMatch[5];
+    const orderCol = selectMatch[6];
+    const orderDir = (selectMatch[7] || 'ASC').toUpperCase();
+    const limitN = selectMatch[8] ? Number(selectMatch[8]) : null;
     const table = sqlTables[tbl];
     if (!table) return { success: false, message: `ERROR 1146 (42S02): Table '${tbl}' doesn't exist` };
+
     let rows = [...table];
     if (whereCol) {
-      rows = rows.filter((r) => String(r[whereCol]) === String(whereVal));
+      rows = rows.filter((r) => {
+        const cell = r[whereCol];
+        if (whereOp === '=') return String(cell) === String(whereVal);
+        if (whereOp === '!=' || whereOp === '<>') return String(cell) !== String(whereVal);
+        if (whereOp === 'LIKE') {
+          const pattern = String(whereVal).replace(/%/g, '.*');
+          return new RegExp(`^${pattern}$`, 'i').test(String(cell ?? ''));
+        }
+        const a = Number(cell);
+        const b = Number(whereVal);
+        if (whereOp === '>') return a > b;
+        if (whereOp === '<') return a < b;
+        if (whereOp === '>=') return a >= b;
+        if (whereOp === '<=') return a <= b;
+        return false;
+      });
     }
+
+    if (orderCol) {
+      rows.sort((a, b) => {
+        const av = a[orderCol];
+        const bv = b[orderCol];
+        const cmp =
+          typeof av === 'number' && typeof bv === 'number'
+            ? av - bv
+            : String(av ?? '').localeCompare(String(bv ?? ''));
+        return orderDir === 'DESC' ? -cmp : cmp;
+      });
+    }
+
+    if (limitN !== null) {
+      rows = rows.slice(0, limitN);
+    }
+
+    if (/^COUNT\(\s*\*\s*\)$/i.test(colsRaw)) {
+      const countRows = [{ count: rows.length }];
+      return { success: true, rows: countRows, message: `1 row in set (count=${rows.length}).` };
+    }
+
     if (colsRaw !== '*') {
       const cols = colsRaw.split(',').map((c) => c.trim());
       rows = rows.map((r) => {
@@ -2247,6 +3612,34 @@ export function executeSqlCommand(
     });
     sqlTables[tbl].push(row);
     return { success: true, message: `Query OK, 1 row affected (id=${nextId}).` };
+  }
+
+  const updateMatch = sql.match(
+    /^UPDATE\s+([a-zA-Z_]\w*)\s+SET\s+(.+?)(?:\s+WHERE\s+([a-zA-Z_]\w*)\s*=\s*['"]?([^'"]+)['"]?)?$/i
+  );
+  if (updateMatch) {
+    const tbl = updateMatch[1].toLowerCase();
+    const table = sqlTables[tbl];
+    if (!table) return { success: false, message: `ERROR 1146: Table '${tbl}' doesn't exist` };
+    const assignments = splitTopLevelCommas(updateMatch[2]).map((part) => {
+      const eq = part.indexOf('=');
+      const col = part.slice(0, eq).trim();
+      const rawVal = part.slice(eq + 1).trim().replace(/^['"]|['"]$/g, '');
+      const val = /^\d+(\.\d+)?$/.test(rawVal) ? Number(rawVal) : rawVal;
+      return { col, val };
+    });
+    const whereCol = updateMatch[3];
+    const whereVal = updateMatch[4];
+    let updated = 0;
+    for (const row of table) {
+      if (!whereCol || String(row[whereCol]) === String(whereVal)) {
+        for (const a of assignments) {
+          row[a.col] = a.val;
+        }
+        updated++;
+      }
+    }
+    return { success: true, message: `Query OK, ${updated} row(s) updated.` };
   }
 
   const deleteMatch = sql.match(
@@ -2331,15 +3724,15 @@ export function runTestSuite(
       });
     }
   } else if (mode === 'sql') {
-    const sqlFile = files.find((f) => f.language === 'sql');
+    const sqlFiles = files.filter((f) => f.language === 'sql');
     const tables: Record<string, Record<string, unknown>[]> = {
       students: [
         { id: 1, name: 'Elena Rostova', email: 'elena@javalab.dev', major: 'Computer Science', gpa: 3.9 },
         { id: 2, name: 'Marcus Chen', email: 'marcus@javalab.dev', major: 'Backend Systems', gpa: 3.7 },
       ],
     };
-    const queries = (sqlFile?.content || '')
-      .split(';')
+    const queries = sqlFiles
+      .flatMap((f) => f.content.split(';'))
       .map((s) => s.replace(/--.*$/gm, '').trim())
       .filter(Boolean);
     let lastRes: { success: boolean; rows?: Record<string, unknown>[]; message: string } = {
@@ -2387,19 +3780,41 @@ export function runTestSuite(
 
     for (const tc of testCases) {
       if (tc.type === 'http' && tc.endpoint) {
+        let multipartPayload: MultipartPayload | undefined;
+        if (tc.multipart) {
+          const field = tc.multipart.fileField || 'file';
+          const buf = Buffer.from(tc.multipart.content ?? '', 'utf8');
+          multipartPayload = {
+            files: {
+              [field]: {
+                fieldName: field,
+                originalFilename: tc.multipart.fileName,
+                contentType: tc.multipart.contentType || 'text/plain',
+                size: buf.length,
+                buffer: buf,
+              },
+            },
+            fields: { ...(tc.multipart.fields || {}) },
+          };
+        }
         const res = invokeSpringBootEndpoint(
           testKey,
           tc.method || 'GET',
           tc.endpoint,
           tc.body,
-          tc.headers
+          tc.headers,
+          multipartPayload
         );
         const statusOk = tc.expectedStatus ? res.status === tc.expectedStatus : res.status >= 200 && res.status < 300;
-        const bodyStr = typeof res.body === 'string' ? res.body : JSON.stringify(res.body);
+        const bodyStr = Buffer.isBuffer(res.body)
+          ? res.body.toString('utf8')
+          : typeof res.body === 'string'
+          ? res.body
+          : JSON.stringify(res.body);
         const missing = (tc.expectedContains || []).filter((sub) => !bodyStr.includes(sub));
 
         let jsonMatchOk = true;
-        if (tc.expectedJsonMatch && typeof res.body === 'object' && res.body !== null) {
+        if (tc.expectedJsonMatch && typeof res.body === 'object' && res.body !== null && !Buffer.isBuffer(res.body)) {
           for (const [k, v] of Object.entries(tc.expectedJsonMatch)) {
             if ((res.body as Record<string, unknown>)[k] !== v) jsonMatchOk = false;
           }
@@ -2407,7 +3822,18 @@ export function runTestSuite(
           jsonMatchOk = false;
         }
 
-        const passed = statusOk && missing.length === 0 && jsonMatchOk;
+        let headersOk = true;
+        if (tc.expectedHeaders) {
+          const actualHeaders = res.headers || {};
+          for (const [hk, hv] of Object.entries(tc.expectedHeaders)) {
+            const matchKey = Object.keys(actualHeaders).find((k) => k.toLowerCase() === hk.toLowerCase());
+            if (!matchKey || !actualHeaders[matchKey].includes(hv)) {
+              headersOk = false;
+            }
+          }
+        }
+
+        const passed = statusOk && missing.length === 0 && jsonMatchOk && headersOk;
         results.push({
           id: tc.id,
           name: tc.name,
@@ -2418,6 +3844,8 @@ export function runTestSuite(
           error: !passed
             ? !statusOk
               ? `Expected status ${tc.expectedStatus ?? 200} but got ${res.status}`
+              : !headersOk
+              ? `Expected response headers ${JSON.stringify(tc.expectedHeaders)} did not match`
               : `Response body did not match expected output`
             : undefined,
         });

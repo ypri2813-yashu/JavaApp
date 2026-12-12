@@ -12,15 +12,30 @@ import {
   ShoppingCart,
   BookOpen,
   X,
+  Send,
+  Bot,
+  Upload,
+  Download,
+  FileText,
+  Image as ImageIcon,
 } from 'lucide-react';
 
 export interface SandboxRequestFn {
   (
-    method: 'GET' | 'POST' | 'PUT' | 'DELETE',
+    method: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE',
     path: string,
     body?: unknown,
     headers?: Record<string, string>
-  ): Promise<{ status: number; data: unknown; latencyMs: number }>;
+  ): Promise<{
+    status: number;
+    data: unknown;
+    latencyMs: number;
+    contentType?: string;
+    blobUrl?: string;
+    textPreview?: string;
+    headers?: Record<string, string>;
+    sizeBytes?: number;
+  }>;
 }
 
 interface PreviewAppProps {
@@ -997,3 +1012,433 @@ export const LibraryApp: React.FC<PreviewAppProps> = ({ serverRunning, onStartSe
     </div>
   );
 };
+
+// ==================== 8. SPRING BOOT AI ASSISTANT APP ====================
+export const AiAssistantApp: React.FC<PreviewAppProps> = ({ serverRunning, onStartServer, sendRequest }) => {
+  const [prompt, setPrompt] = useState('Explain what super() does in Java in 2 simple sentences.');
+  const [answer, setAnswer] = useState<string | null>(null);
+  const [modelName, setModelName] = useState<string | null>(null);
+  const [err, setErr] = useState<string | null>(null);
+  const [loading, setLoading] = useState(false);
+
+  const askBackendAi = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setErr(null);
+    setLoading(true);
+    try {
+      const res = await sendRequest('POST', '/api/ai/ask', { prompt });
+      const data = res.data as { answer?: string; model?: string; error?: string; errors?: string[] };
+      if (res.status >= 200 && res.status < 300 && data?.answer) {
+        setAnswer(data.answer);
+        setModelName(data.model || 'gemini-4-hydrogen');
+      } else {
+        setErr(data?.error || data?.errors?.join(', ') || `HTTP ${res.status} error from Spring Boot backend`);
+      }
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  return (
+    <div className="space-y-4 text-xs">
+      <OfflineBanner serverRunning={serverRunning} onStartServer={onStartServer} />
+      <div>
+        <h3 className="text-sm font-bold flex items-center gap-1.5">
+          <Bot className="w-4 h-4" style={{ color: 'var(--accent)' }} />
+          <span>Java AI Helper Frontend</span>
+        </h3>
+        <p style={{ color: 'var(--text-secondary)' }}>
+          Sends POST /api/ai/ask to your Spring Boot AiController, which calls Gemini on the server.
+        </p>
+      </div>
+
+      <form onSubmit={askBackendAi} className="space-y-2">
+        <textarea
+          rows={3}
+          value={prompt}
+          onChange={(e) => setPrompt(e.target.value)}
+          placeholder="Ask any Java or Spring Boot question..."
+          className="w-full p-2.5 rounded-lg border outline-none"
+          style={{
+            backgroundColor: 'var(--bg-secondary)',
+            borderColor: 'var(--border-color)',
+            color: 'var(--text-primary)',
+          }}
+        />
+        <button
+          type="submit"
+          disabled={!serverRunning || loading}
+          className="w-full py-2 rounded-lg text-white font-semibold flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-45"
+          style={{ backgroundColor: 'var(--accent)' }}
+        >
+          <Send className="w-3.5 h-3.5" />
+          <span>{loading ? 'Asking Spring Boot AI...' : 'Ask via Spring Boot Backend'}</span>
+        </button>
+      </form>
+
+      {err && (
+        <div
+          className="p-3 rounded-lg border font-mono text-[11.5px]"
+          style={{
+            backgroundColor: 'var(--error-soft)',
+            borderColor: 'var(--error)',
+            color: 'var(--error)',
+          }}
+        >
+          {err}
+        </div>
+      )}
+
+      {answer && (
+        <div
+          className="p-3 rounded-lg border space-y-2"
+          style={{
+            backgroundColor: 'var(--bg-secondary)',
+            borderColor: 'var(--border-color)',
+          }}
+        >
+          <div className="flex items-center justify-between text-[11px]" style={{ color: 'var(--text-secondary)' }}>
+            <span className="font-semibold" style={{ color: 'var(--accent)' }}>
+              Spring Boot Response
+            </span>
+            {modelName && <span className="font-mono">{modelName}</span>}
+          </div>
+          <p className="leading-relaxed whitespace-pre-wrap" style={{ color: 'var(--text-primary)' }}>
+            {answer}
+          </p>
+        </div>
+      )}
+    </div>
+  );
+};
+
+// ==================== 9. MULTIPART FILE STORAGE & RETRIEVAL APP ====================
+export const MultipartFilesApp: React.FC<PreviewAppProps> = ({
+  serverRunning,
+  onStartServer,
+  sendRequest,
+}) => {
+  interface StoredFileMeta {
+    id: number;
+    filename: string;
+    contentType: string;
+    size: number;
+    description?: string;
+  }
+
+  const [files, setFiles] = useState<StoredFileMeta[]>([]);
+  const [selectedFile, setSelectedFile] = useState<File | null>(null);
+  const [description, setDescription] = useState('Lecture notes attachment');
+  const [statusMsg, setStatusMsg] = useState<string | null>(null);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [uploading, setUploading] = useState(false);
+  const [previewFile, setPreviewFile] = useState<{
+    filename: string;
+    contentType: string;
+    text?: string;
+    blobUrl?: string;
+  } | null>(null);
+
+  const loadFiles = useCallback(async () => {
+    if (!serverRunning) return;
+    const res = await sendRequest('GET', '/api/files');
+    if (res.status >= 200 && res.status < 300 && Array.isArray(res.data)) {
+      setFiles(res.data as StoredFileMeta[]);
+    }
+  }, [serverRunning, sendRequest]);
+
+  useEffect(() => {
+    if (serverRunning) {
+      loadFiles();
+    }
+  }, [serverRunning, loadFiles]);
+
+  const attachSampleText = () => {
+    const sample = new File(
+      [
+        `Spring Boot Multipart Demo\nTimestamp: ${new Date().toISOString()}\nStatus: Stored via FormData -> MultipartFile`,
+      ],
+      'spring-notes.txt',
+      { type: 'text/plain' }
+    );
+    setSelectedFile(sample);
+    setDescription('Sample text file');
+    setErrorMsg(null);
+  };
+
+  const attachSampleSvg = () => {
+    const svgContent =
+      '<svg xmlns="http://www.w3.org/2000/svg" width="220" height="80" viewBox="0 0 220 80"><rect width="220" height="80" rx="10" fill="#1E3A8A"/><text x="20" y="47" font-family="monospace" font-size="16" fill="#7DD3FC">JAVA LAB SVG</text></svg>';
+    const sample = new File([svgContent], 'javalab-badge.svg', { type: 'image/svg+xml' });
+    setSelectedFile(sample);
+    setDescription('Sample vector image');
+    setErrorMsg(null);
+  };
+
+  const handleUpload = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!selectedFile) {
+      setErrorMsg('Choose a file or click a sample preset first.');
+      return;
+    }
+    setUploading(true);
+    setErrorMsg(null);
+    setStatusMsg(null);
+    try {
+      const formData = new FormData();
+      formData.append('file', selectedFile);
+      formData.append('description', description);
+      const res = await sendRequest('POST', '/api/files/upload', formData);
+      if (res.status >= 200 && res.status < 300) {
+        const resObj = res.data as Record<string, unknown>;
+        if (resObj?.status === 'todo') {
+          setErrorMsg('Complete TODO in FileController.upload() to save MultipartFile bytes.');
+        } else {
+          setStatusMsg(`Uploaded ${selectedFile.name} (${selectedFile.size} bytes)`);
+          setSelectedFile(null);
+          await loadFiles();
+        }
+      } else {
+        const errObj = res.data as { message?: string; error?: string };
+        setErrorMsg(errObj?.message || errObj?.error || `Upload failed (HTTP ${res.status})`);
+      }
+    } finally {
+      setUploading(false);
+    }
+  };
+
+  const handleFetchFile = async (f: StoredFileMeta, downloadOnly: boolean) => {
+    setErrorMsg(null);
+    const res = await sendRequest('GET', `/api/files/${f.id}/download`);
+    if (res.status >= 200 && res.status < 300) {
+      if (downloadOnly && res.blobUrl) {
+        const a = document.createElement('a');
+        a.href = res.blobUrl;
+        a.download = f.filename;
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        return;
+      }
+      setPreviewFile({
+        filename: f.filename,
+        contentType: res.contentType || f.contentType,
+        text: res.textPreview,
+        blobUrl: res.blobUrl,
+      });
+    } else {
+      setErrorMsg(`GET /api/files/${f.id}/download returned HTTP ${res.status}`);
+    }
+  };
+
+  return (
+    <div className="space-y-4 text-xs">
+      <OfflineBanner serverRunning={serverRunning} onStartServer={onStartServer} />
+
+      <div className="flex items-center justify-between gap-2">
+        <div>
+          <h3 className="text-sm font-bold flex items-center gap-1.5">
+            <Upload className="w-4 h-4" style={{ color: 'var(--accent)' }} />
+            <span>Multipart File Vault</span>
+          </h3>
+          <p style={{ color: 'var(--text-secondary)' }}>
+            Sends real <span className="font-mono">multipart/form-data</span> &amp; retrieves bytes
+          </p>
+        </div>
+        <button
+          type="button"
+          onClick={loadFiles}
+          disabled={!serverRunning}
+          className="px-2.5 py-1.5 rounded-md border flex items-center gap-1 cursor-pointer disabled:opacity-40"
+          style={{ backgroundColor: 'var(--bg-secondary)', borderColor: 'var(--border-color)' }}
+        >
+          <RefreshCw className="w-3.5 h-3.5" />
+          <span>Sync</span>
+        </button>
+      </div>
+
+      {errorMsg && (
+        <div
+          className="p-2.5 rounded-lg border font-mono text-[11px]"
+          style={{ backgroundColor: 'var(--error-soft)', borderColor: 'var(--error)', color: 'var(--error)' }}
+        >
+          {errorMsg}
+        </div>
+      )}
+
+      {statusMsg && (
+        <div
+          className="p-2.5 rounded-lg border font-mono text-[11px]"
+          style={{ backgroundColor: 'var(--success-soft)', borderColor: 'var(--success)', color: 'var(--success)' }}
+        >
+          {statusMsg}
+        </div>
+      )}
+
+      <form
+        onSubmit={handleUpload}
+        className="p-3 rounded-lg border space-y-2.5"
+        style={{ backgroundColor: 'var(--bg-secondary)', borderColor: 'var(--border-color)' }}
+      >
+        <div className="flex items-center justify-between gap-2 flex-wrap">
+          <span className="font-semibold">Upload File (FormData)</span>
+          <div className="flex items-center gap-1.5">
+            <button
+              type="button"
+              onClick={attachSampleText}
+              className="px-2 py-0.5 rounded border text-[11px] font-mono cursor-pointer hover:opacity-80"
+              style={{ backgroundColor: 'var(--bg-panel)', borderColor: 'var(--border-color)', color: 'var(--accent)' }}
+            >
+              + Sample .txt
+            </button>
+            <button
+              type="button"
+              onClick={attachSampleSvg}
+              className="px-2 py-0.5 rounded border text-[11px] font-mono cursor-pointer hover:opacity-80"
+              style={{ backgroundColor: 'var(--bg-panel)', borderColor: 'var(--border-color)', color: 'var(--accent)' }}
+            >
+              + Sample .svg
+            </button>
+          </div>
+        </div>
+
+        <input
+          type="file"
+          onChange={(e) => setSelectedFile(e.target.files?.[0] ?? null)}
+          className="w-full text-[11px] file:mr-2.5 file:py-1 file:px-2.5 file:rounded file:border file:text-xs file:font-medium file:cursor-pointer"
+          style={{ color: 'var(--text-secondary)' }}
+        />
+
+        {selectedFile && (
+          <div
+            className="px-2.5 py-1.5 rounded border font-mono text-[11px] flex items-center justify-between"
+            style={{ backgroundColor: 'var(--bg-panel)', borderColor: 'var(--border-color)' }}
+          >
+            <span className="truncate">{selectedFile.name}</span>
+            <span style={{ color: 'var(--text-secondary)' }}>{selectedFile.size} B</span>
+          </div>
+        )}
+
+        <input
+          type="text"
+          value={description}
+          onChange={(e) => setDescription(e.target.value)}
+          placeholder="Description (@RequestParam)"
+          className="w-full px-2.5 py-1.5 rounded-md border outline-none text-xs"
+          style={{
+            backgroundColor: 'var(--bg-panel)',
+            borderColor: 'var(--border-color)',
+            color: 'var(--text-primary)',
+          }}
+        />
+
+        <button
+          type="submit"
+          disabled={!serverRunning || uploading}
+          className="w-full py-1.5 rounded-md text-white font-semibold flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-45"
+          style={{ backgroundColor: 'var(--accent)' }}
+        >
+          <Upload className="w-3.5 h-3.5" />
+          <span>{uploading ? 'Uploading...' : 'POST /api/files/upload'}</span>
+        </button>
+      </form>
+
+      {/* Uploaded Files List */}
+      <div className="space-y-2">
+        <div className="font-semibold" style={{ color: 'var(--text-secondary)' }}>
+          Stored Files ({files.length})
+        </div>
+        {files.length === 0 ? (
+          <div
+            className="p-3 rounded-lg border text-center"
+            style={{ backgroundColor: 'var(--bg-secondary)', borderColor: 'var(--border-color)', color: 'var(--text-secondary)' }}
+          >
+            No files uploaded yet. Pick a file or click a sample preset above.
+          </div>
+        ) : (
+          files.map((f) => (
+            <div
+              key={f.id}
+              className="p-2.5 rounded-lg border flex items-center justify-between gap-2"
+              style={{ backgroundColor: 'var(--bg-secondary)', borderColor: 'var(--border-color)' }}
+            >
+              <div className="min-w-0">
+                <div className="font-semibold flex items-center gap-1.5 truncate">
+                  {f.contentType?.startsWith('image/') ? (
+                    <ImageIcon className="w-3.5 h-3.5 shrink-0" style={{ color: 'var(--accent)' }} />
+                  ) : (
+                    <FileText className="w-3.5 h-3.5 shrink-0" style={{ color: 'var(--accent)' }} />
+                  )}
+                  <span className="truncate">{f.filename}</span>
+                </div>
+                <div className="font-mono text-[10.5px] truncate" style={{ color: 'var(--text-secondary)' }}>
+                  #{f.id} · {f.contentType} · {f.size} B{f.description ? ` · ${f.description}` : ''}
+                </div>
+              </div>
+              <div className="flex items-center gap-1 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => handleFetchFile(f, false)}
+                  title="Fetch & Preview from GET /api/files/{id}/download"
+                  className="px-2 py-1 rounded border text-[11px] font-medium flex items-center gap-1 cursor-pointer"
+                  style={{ backgroundColor: 'var(--bg-panel)', borderColor: 'var(--border-color)' }}
+                >
+                  <Eye className="w-3 h-3" />
+                  <span>Fetch</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleFetchFile(f, true)}
+                  title="Download file"
+                  className="p-1.5 rounded border cursor-pointer"
+                  style={{ backgroundColor: 'var(--bg-panel)', borderColor: 'var(--border-color)', color: 'var(--accent)' }}
+                >
+                  <Download className="w-3 h-3" />
+                </button>
+              </div>
+            </div>
+          ))
+        )}
+      </div>
+
+      {/* Retrieved Binary/Text File Preview */}
+      {previewFile && (
+        <div
+          className="p-3 rounded-lg border space-y-2"
+          style={{ backgroundColor: 'var(--bg-secondary)', borderColor: 'var(--accent)' }}
+        >
+          <div className="flex items-center justify-between gap-2">
+            <span className="font-semibold font-mono truncate">
+              Retrieved: {previewFile.filename}
+            </span>
+            <button
+              type="button"
+              onClick={() => setPreviewFile(null)}
+              className="p-0.5 rounded cursor-pointer"
+              style={{ color: 'var(--text-secondary)' }}
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          </div>
+          {previewFile.contentType.startsWith('image/') && previewFile.blobUrl ? (
+            <img
+              src={previewFile.blobUrl}
+              alt={previewFile.filename}
+              className="max-h-36 rounded border"
+              style={{ borderColor: 'var(--border-color)' }}
+            />
+          ) : (
+            <pre
+              className="p-2.5 rounded border font-mono text-[11px] overflow-x-auto max-h-40 whitespace-pre-wrap"
+              style={{ backgroundColor: 'var(--bg-panel)', borderColor: 'var(--border-color)' }}
+            >
+              {previewFile.text ?? '(Binary stream)'}
+            </pre>
+          )}
+        </div>
+      )}
+    </div>
+  );
+};
+
+

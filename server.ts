@@ -2,6 +2,7 @@ import express from 'express';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { GoogleGenAI } from '@google/genai';
 import {
   executeSqlCommand,
   getSpringBootRuntime,
@@ -11,8 +12,107 @@ import {
   startSpringBootServer,
   stopSpringBootServer,
   validateJavaSyntax,
+  type MultipartPayload,
 } from './server/javaEngine.ts';
 import type { ProjectFile, TestCaseSpec } from './src/types/ide.ts';
+
+function parseMultipartFormData(rawBody: Buffer, contentType: string): MultipartPayload {
+  const payload: MultipartPayload = { files: {}, fields: {} };
+  const boundaryMatch = contentType.match(/boundary=(?:"([^"]+)"|([^;\s]+))/i);
+  if (!boundaryMatch) return payload;
+  const boundary = boundaryMatch[1] || boundaryMatch[2];
+  const boundaryBuf = Buffer.from(`--${boundary}`);
+  const crlf = Buffer.from('\r\n\r\n');
+
+  let pos = rawBody.indexOf(boundaryBuf);
+  while (pos !== -1) {
+    pos += boundaryBuf.length;
+    // End boundary "--"
+    if (rawBody.subarray(pos, pos + 2).toString() === '--') break;
+    // Skip CRLF after boundary
+    if (rawBody.subarray(pos, pos + 2).toString() === '\r\n') pos += 2;
+
+    const headerEnd = rawBody.indexOf(crlf, pos);
+    if (headerEnd === -1) break;
+    const headerText = rawBody.subarray(pos, headerEnd).toString('utf8');
+    const contentStart = headerEnd + crlf.length;
+    const nextBoundary = rawBody.indexOf(boundaryBuf, contentStart);
+    if (nextBoundary === -1) break;
+
+    // Strip trailing \r\n before next boundary
+    let contentEnd = nextBoundary;
+    if (contentEnd >= 2 && rawBody[contentEnd - 2] === 13 && rawBody[contentEnd - 1] === 10) {
+      contentEnd -= 2;
+    }
+    const partBuf = rawBody.subarray(contentStart, contentEnd);
+
+    const dispMatch = headerText.match(/Content-Disposition:\s*form-data;\s*([^\r\n]+)/i);
+    const dispParams = dispMatch?.[1] || '';
+    const nameMatch = dispParams.match(/\bname="([^"]+)"/i);
+    const fileMatch = dispParams.match(/\bfilename="([^"]*)"/i);
+    const ctMatch = headerText.match(/Content-Type:\s*([^\r\n]+)/i);
+
+    const fieldName = nameMatch?.[1] || 'file';
+    if (fileMatch) {
+      payload.files[fieldName] = {
+        fieldName,
+        originalFilename: fileMatch[1] || 'upload.bin',
+        contentType: (ctMatch?.[1] || 'application/octet-stream').trim(),
+        size: partBuf.length,
+        buffer: Buffer.from(partBuf),
+      };
+    } else {
+      payload.fields[fieldName] = partBuf.toString('utf8');
+    }
+
+    pos = nextBoundary;
+  }
+
+  return payload;
+}
+
+const AI_REQ_PREFIX = '__JAVALAB_AI_REQ__';
+
+async function resolveAiTokens(value: unknown): Promise<unknown> {
+  if (typeof value === 'string' && value.startsWith(AI_REQ_PREFIX)) {
+    const apiKey = process.env.GEMINI_API_KEY;
+    if (!apiKey) {
+      throw new Error('GEMINI_API_KEY is not configured in the server environment.');
+    }
+    const payload = JSON.parse(value.slice(AI_REQ_PREFIX.length)) as {
+      model?: string;
+      systemInstruction?: string;
+      prompt?: string;
+    };
+    const ai = new GoogleGenAI({
+      apiKey,
+      httpOptions: {
+        headers: {
+          'User-Agent': 'aistudio-build',
+        },
+      },
+    });
+    const response = await ai.models.generateContent({
+      model: 'gemini-4-hydrogen',
+      contents: payload.prompt || '',
+      config: payload.systemInstruction
+        ? { systemInstruction: payload.systemInstruction }
+        : undefined,
+    });
+    return response.text ?? '';
+  }
+  if (Array.isArray(value)) {
+    return Promise.all(value.map((item) => resolveAiTokens(item)));
+  }
+  if (value && typeof value === 'object') {
+    const out: Record<string, unknown> = {};
+    for (const [k, v] of Object.entries(value)) {
+      out[k] = await resolveAiTokens(v);
+    }
+    return out;
+  }
+  return value;
+}
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -154,6 +254,7 @@ function loadSavedFilesFromDisk(
 
 async function createServer() {
   const app = express();
+  app.use('/api/sandbox/:sessionId/:itemId/*', express.raw({ type: 'multipart/form-data', limit: '10mb' }));
   app.use(express.json({ limit: '2mb' }));
 
   // Load workspace files (persisted overrides + user-created files merged with starter files)
@@ -355,7 +456,7 @@ async function createServer() {
   });
 
   // Real interactive terminal command execution against the isolated workspace
-  app.post('/api/execute/terminal', (req, res) => {
+  app.post('/api/execute/terminal', async (req, res) => {
     try {
       const sessionId = sanitizeId(req.body?.sessionId, 'local');
       const itemId = sanitizeId(req.body?.itemId, 'lesson');
@@ -484,25 +585,90 @@ async function createServer() {
       }
 
       if (commandRaw.startsWith('curl ')) {
-        // Parse basic curl syntax: curl [-X METHOD] [http://localhost:8080]/path [-d 'json']
+        // Parse curl syntax including -X, -H headers, -d JSON, and -F multipart fields/files
         const methodMatch = commandRaw.match(/-X\s+(GET|POST|PUT|DELETE|PATCH)/i);
-        const method = (methodMatch?.[1] || (commandRaw.includes(' -d ') ? 'POST' : 'GET')).toUpperCase();
+        const formMatches = [...commandRaw.matchAll(/-F\s+(['"]?)([^'"\s]+)\1/g)];
+        const headerMatches = [...commandRaw.matchAll(/(?:-H|--header)\s+(['"])([\s\S]*?)\1/g)];
+        const reqHeaders: Record<string, string> = {};
+        for (const hm of headerMatches) {
+          const colon = hm[2].indexOf(':');
+          if (colon !== -1) {
+            const hName = hm[2].slice(0, colon).trim();
+            const hVal = hm[2].slice(colon + 1).trim();
+            if (hName) reqHeaders[hName] = hVal;
+          }
+        }
+        const method = (
+          methodMatch?.[1] ||
+          (commandRaw.includes(' -d ') || formMatches.length > 0 ? 'POST' : 'GET')
+        ).toUpperCase();
         const dataMatch = commandRaw.match(/-d\s+(['"])([\s\S]*?)\1/);
         let body: unknown = undefined;
-        if (dataMatch) {
+        let multipartPayload: MultipartPayload | undefined;
+
+        if (formMatches.length > 0) {
+          multipartPayload = { files: {}, fields: {} };
+          for (const fm of formMatches) {
+            const pair = fm[2];
+            const eq = pair.indexOf('=');
+            if (eq === -1) continue;
+            const k = pair.slice(0, eq);
+            const v = pair.slice(eq + 1);
+            if (v.startsWith('@')) {
+              const fname = path.basename(v.slice(1)) || 'upload.txt';
+              const matchingFile = files.find((f) => f.name === fname || f.path.endsWith(fname));
+              const contentStr = matchingFile?.content ?? `Sample uploaded content for ${fname}`;
+              const buf = Buffer.from(contentStr, 'utf8');
+              multipartPayload.files[k] = {
+                fieldName: k,
+                originalFilename: fname,
+                contentType: fname.endsWith('.json') ? 'application/json' : 'text/plain',
+                size: buf.length,
+                buffer: buf,
+              };
+            } else {
+              multipartPayload.fields[k] = v;
+            }
+          }
+        } else if (dataMatch) {
           try {
             body = JSON.parse(dataMatch[2]);
           } catch {
             return res.json({ ok: false, kind: 'stderr', output: 'curl: invalid JSON in -d payload' });
           }
         }
+
         const urlMatch = commandRaw.match(/(https?:\/\/[^\s'"]+|\/api[^\s'"]*)/);
         const targetUrl = urlMatch?.[1] || '/api/hello';
-        const resp = invokeSpringBootEndpoint(workspaceKey, method, targetUrl, body);
+        const resp = invokeSpringBootEndpoint(workspaceKey, method, targetUrl, body, reqHeaders, multipartPayload);
+        let finalStatus = resp.status;
+        const extraHeaderLines = resp.headers
+          ? Object.entries(resp.headers).map(([hk, hv]) => `< ${hk}: ${hv}`)
+          : [];
+
+        if (resp.isBinary && Buffer.isBuffer(resp.body)) {
+          const ct = resp.headers?.['Content-Type'] || 'application/octet-stream';
+          const preview = resp.body.toString('utf8').slice(0, 400);
+          return res.json({
+            ok: finalStatus >= 200 && finalStatus < 400,
+            kind: finalStatus >= 200 && finalStatus < 400 ? 'http' : 'stderr',
+            output: [`< HTTP/1.1 ${finalStatus} (${resp.latencyMs}ms)`, `< Content-Type: ${ct}`, `< Content-Length: ${resp.body.length}`, ...extraHeaderLines.filter((l) => !l.startsWith('< Content-Type:')), '', preview].join('\n'),
+          });
+        }
+
+        let resolvedBody = resp.body;
+        try {
+          resolvedBody = await resolveAiTokens(resp.body);
+        } catch (aiErr) {
+          finalStatus = 502;
+          resolvedBody = {
+            error: aiErr instanceof Error ? aiErr.message : 'Gemini API request failed',
+          };
+        }
         return res.json({
-          ok: resp.status >= 200 && resp.status < 400,
-          kind: resp.status >= 200 && resp.status < 400 ? 'http' : 'stderr',
-          output: `< HTTP/1.1 ${resp.status} (${resp.latencyMs}ms)\n< Content-Type: application/json\n\n${JSON.stringify(resp.body, null, 2)}`,
+          ok: finalStatus >= 200 && finalStatus < 400,
+          kind: finalStatus >= 200 && finalStatus < 400 ? 'http' : 'stderr',
+          output: [`< HTTP/1.1 ${finalStatus} (${resp.latencyMs}ms)`, `< Content-Type: application/json`, ...extraHeaderLines, '', JSON.stringify(resolvedBody, null, 2)].join('\n'),
         });
       }
 
@@ -542,7 +708,7 @@ async function createServer() {
   });
 
   // Live Frontend Preview & API Tester real proxy to user's sandboxed Spring Boot backend
-  app.all('/api/sandbox/:sessionId/:itemId/*', (req, res) => {
+  app.all('/api/sandbox/:sessionId/:itemId/*', async (req, res) => {
     const sessionId = sanitizeId(req.params.sessionId, 'local');
     const itemId = sanitizeId(req.params.itemId, 'lesson');
     const workspaceKey = `${sessionId}:${itemId}`;
@@ -554,10 +720,50 @@ async function createServer() {
       if (typeof v === 'string') headers[k] = v;
     }
 
-    const result = invokeSpringBootEndpoint(workspaceKey, req.method, targetPath, req.body, headers);
+    const ctHeader = String(req.headers['content-type'] || '');
+    let multipartPayload: MultipartPayload | undefined;
+    let bodyPayload: unknown = req.body;
+    if (ctHeader.toLowerCase().includes('multipart/form-data') && Buffer.isBuffer(req.body)) {
+      multipartPayload = parseMultipartFormData(req.body, ctHeader);
+      bodyPayload = undefined;
+    }
+
+    const result = invokeSpringBootEndpoint(
+      workspaceKey,
+      req.method,
+      targetPath,
+      bodyPayload,
+      headers,
+      multipartPayload
+    );
+
     res.setHeader('X-JavaLab-Latency-Ms', String(result.latencyMs));
     res.setHeader('X-JavaLab-Log', result.logLine);
-    res.status(result.status).json(result.body);
+
+    if (result.headers) {
+      for (const [hk, hv] of Object.entries(result.headers)) {
+        res.setHeader(hk, hv);
+      }
+    }
+
+    if (result.isBinary && Buffer.isBuffer(result.body)) {
+      if (!result.headers?.['Content-Type']) {
+        res.setHeader('Content-Type', 'application/octet-stream');
+      }
+      return res.status(result.status).send(result.body);
+    }
+
+    let body = result.body;
+    let status = result.status;
+    try {
+      body = await resolveAiTokens(result.body);
+    } catch (aiErr) {
+      status = 502;
+      body = {
+        error: aiErr instanceof Error ? aiErr.message : 'Gemini API request failed',
+      };
+    }
+    return res.status(status).json(body);
   });
 
   const isProd = process.env.NODE_ENV === 'production';
