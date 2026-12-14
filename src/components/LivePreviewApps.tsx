@@ -70,8 +70,8 @@ function OfflineBanner({
       <button
         type="button"
         onClick={onStartServer}
-        className="px-3 py-1.5 rounded-md text-xs font-semibold text-white whitespace-nowrap shrink-0 cursor-pointer"
-        style={{ backgroundColor: 'var(--accent)' }}
+        className="px-3 py-1.5 rounded-md text-xs font-semibold whitespace-nowrap shrink-0 cursor-pointer"
+        style={{ backgroundColor: 'var(--accent)', color: 'var(--on-accent)' }}
       >
         Start Backend
       </button>
@@ -285,8 +285,8 @@ export const StudentManagementApp: React.FC<PreviewAppProps> = ({
         </div>
         <button
           type="submit"
-          className="px-3 py-1.5 rounded-md font-semibold text-white inline-flex items-center gap-1.5 cursor-pointer"
-          style={{ backgroundColor: 'var(--accent)' }}
+          className="px-3 py-1.5 rounded-md font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+          style={{ backgroundColor: 'var(--accent)', color: 'var(--on-accent)' }}
         >
           <Plus className="w-3.5 h-3.5" />
           <span>Register Student</span>
@@ -375,8 +375,8 @@ export const StudentManagementApp: React.FC<PreviewAppProps> = ({
           </div>
           <button
             type="submit"
-            className="px-3 py-1 rounded text-xs font-semibold text-white cursor-pointer"
-            style={{ backgroundColor: 'var(--accent)' }}
+            className="px-3 py-1 rounded text-xs font-semibold cursor-pointer"
+            style={{ backgroundColor: 'var(--accent)', color: 'var(--on-accent)' }}
           >
             Save Update (PUT)
           </button>
@@ -567,8 +567,8 @@ export const TodoApp: React.FC<PreviewAppProps> = ({
         </select>
         <button
           type="submit"
-          className="px-3 py-1.5 rounded-md text-white font-semibold cursor-pointer"
-          style={{ backgroundColor: 'var(--accent)' }}
+          className="px-3 py-1.5 rounded-md font-semibold cursor-pointer"
+          style={{ backgroundColor: 'var(--accent)', color: 'var(--on-accent)' }}
         >
           Add
         </button>
@@ -678,7 +678,7 @@ export const EmployeeApp: React.FC<PreviewAppProps> = ({ serverRunning, onStartS
         <input placeholder="Role" value={role} onChange={(e) => setRole(e.target.value)} required className="px-2 py-1.5 rounded border" style={{ backgroundColor: 'var(--bg-panel)', borderColor: 'var(--border-color)' }} />
         <input placeholder="Department" value={department} onChange={(e) => setDepartment(e.target.value)} required className="px-2 py-1.5 rounded border" style={{ backgroundColor: 'var(--bg-panel)', borderColor: 'var(--border-color)' }} />
         <input type="number" placeholder="Salary" value={salary} onChange={(e) => setSalary(e.target.value)} required className="px-2 py-1.5 rounded border font-mono" style={{ backgroundColor: 'var(--bg-panel)', borderColor: 'var(--border-color)' }} />
-        <button type="submit" className="col-span-2 py-1.5 rounded text-white font-semibold cursor-pointer" style={{ backgroundColor: 'var(--accent)' }}>
+        <button type="submit" className="col-span-2 py-1.5 rounded font-semibold cursor-pointer" style={{ backgroundColor: 'var(--accent)', color: 'var(--on-accent)' }}>
           Add Employee
         </button>
       </form>
@@ -766,7 +766,7 @@ export const ExpenseApp: React.FC<PreviewAppProps> = ({ serverRunning, onStartSe
         <input placeholder="Title" value={title} onChange={(e) => setTitle(e.target.value)} required className="px-2 py-1.5 rounded border" style={{ backgroundColor: 'var(--bg-panel)', borderColor: 'var(--border-color)' }} />
         <input placeholder="Category" value={category} onChange={(e) => setCategory(e.target.value)} required className="px-2 py-1.5 rounded border" style={{ backgroundColor: 'var(--bg-panel)', borderColor: 'var(--border-color)' }} />
         <input type="number" step="0.01" placeholder="Amount" value={amount} onChange={(e) => setAmount(e.target.value)} required className="px-2 py-1.5 rounded border font-mono" style={{ backgroundColor: 'var(--bg-panel)', borderColor: 'var(--border-color)' }} />
-        <button type="submit" className="col-span-3 py-1.5 rounded text-white font-semibold cursor-pointer" style={{ backgroundColor: 'var(--accent)' }}>
+        <button type="submit" className="col-span-3 py-1.5 rounded font-semibold cursor-pointer" style={{ backgroundColor: 'var(--accent)', color: 'var(--on-accent)' }}>
           Log Expense
         </button>
       </form>
@@ -841,7 +841,7 @@ export const AuthApp: React.FC<PreviewAppProps> = ({ serverRunning, onStartServe
         )}
         <input type="email" placeholder="Email" value={email} onChange={(e) => setEmail(e.target.value)} required className="w-full px-2.5 py-1.5 rounded border" style={{ backgroundColor: 'var(--bg-panel)', borderColor: 'var(--border-color)' }} />
         <input type="password" placeholder="Password" value={password} onChange={(e) => setPassword(e.target.value)} required className="w-full px-2.5 py-1.5 rounded border" style={{ backgroundColor: 'var(--bg-panel)', borderColor: 'var(--border-color)' }} />
-        <button type="submit" className="w-full py-1.5 rounded text-white font-semibold cursor-pointer" style={{ backgroundColor: 'var(--accent)' }}>
+        <button type="submit" className="w-full py-1.5 rounded font-semibold cursor-pointer" style={{ backgroundColor: 'var(--accent)', color: 'var(--on-accent)' }}>
           {tab === 'register' ? 'Create Account' : 'Sign In & Issue JWT'}
         </button>
       </form>
@@ -856,7 +856,7 @@ export const AuthApp: React.FC<PreviewAppProps> = ({ serverRunning, onStartServe
             </button>
           </div>
           <div className="font-mono text-[10.5px] break-all opacity-80">{token}</div>
-          <button type="button" onClick={fetchMe} className="px-3 py-1 rounded text-white font-semibold cursor-pointer" style={{ backgroundColor: 'var(--accent)' }}>
+          <button type="button" onClick={fetchMe} className="px-3 py-1 rounded font-semibold cursor-pointer" style={{ backgroundColor: 'var(--accent)', color: 'var(--on-accent)' }}>
             Call Protected GET /api/auth/me
           </button>
           {profile !== null && (
@@ -926,7 +926,7 @@ export const EcommerceApp: React.FC<PreviewAppProps> = ({ serverRunning, onStart
                 ${p.price} · Stock: {p.stock}
               </div>
             </div>
-            <button type="button" onClick={() => orderOne(p.id)} className="px-3 py-1.5 rounded text-white font-semibold cursor-pointer" style={{ backgroundColor: 'var(--accent)' }}>
+            <button type="button" onClick={() => orderOne(p.id)} className="px-3 py-1.5 rounded font-semibold cursor-pointer" style={{ backgroundColor: 'var(--accent)', color: 'var(--on-accent)' }}>
               Order 1
             </button>
           </div>
@@ -998,7 +998,7 @@ export const LibraryApp: React.FC<PreviewAppProps> = ({ serverRunning, onStartSe
               </div>
             </div>
             {b.available ? (
-              <button type="button" onClick={() => borrow(b.id)} className="px-2.5 py-1 rounded text-white font-semibold cursor-pointer" style={{ backgroundColor: 'var(--accent)' }}>
+              <button type="button" onClick={() => borrow(b.id)} className="px-2.5 py-1 rounded font-semibold cursor-pointer" style={{ backgroundColor: 'var(--accent)', color: 'var(--on-accent)' }}>
                 Borrow
               </button>
             ) : (
@@ -1068,8 +1068,8 @@ export const AiAssistantApp: React.FC<PreviewAppProps> = ({ serverRunning, onSta
         <button
           type="submit"
           disabled={!serverRunning || loading}
-          className="w-full py-2 rounded-lg text-white font-semibold flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-45"
-          style={{ backgroundColor: 'var(--accent)' }}
+          className="w-full py-2 rounded-lg font-semibold flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-45"
+          style={{ backgroundColor: 'var(--accent)', color: 'var(--on-accent)' }}
         >
           <Send className="w-3.5 h-3.5" />
           <span>{loading ? 'Asking Spring Boot AI...' : 'Ask via Spring Boot Backend'}</span>
@@ -1335,8 +1335,8 @@ export const MultipartFilesApp: React.FC<PreviewAppProps> = ({
         <button
           type="submit"
           disabled={!serverRunning || uploading}
-          className="w-full py-1.5 rounded-md text-white font-semibold flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-45"
-          style={{ backgroundColor: 'var(--accent)' }}
+          className="w-full py-1.5 rounded-md font-semibold flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-45"
+          style={{ backgroundColor: 'var(--accent)', color: 'var(--on-accent)' }}
         >
           <Upload className="w-3.5 h-3.5" />
           <span>{uploading ? 'Uploading...' : 'POST /api/files/upload'}</span>

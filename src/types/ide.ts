@@ -12,6 +12,7 @@ export type SidebarCategory =
   | 'level-6'
   | 'level-7'
   | 'crud-practice'
+  | 'concurrency'
   | 'projects';
 
 export interface ProjectFile {

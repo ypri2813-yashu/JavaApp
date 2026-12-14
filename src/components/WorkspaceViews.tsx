@@ -56,8 +56,8 @@ export const DashboardView: React.FC<ViewsCommonProps> = ({
           <button
             type="button"
             onClick={() => onOpenLesson(nextLesson.id)}
-            className="px-5 py-2.5 rounded-lg text-sm font-semibold text-white inline-flex items-center gap-2 whitespace-nowrap shrink-0 cursor-pointer"
-            style={{ backgroundColor: 'var(--accent)' }}
+            className="px-5 py-2.5 rounded-lg text-sm font-semibold inline-flex items-center gap-2 whitespace-nowrap shrink-0 cursor-pointer"
+            style={{ backgroundColor: 'var(--accent)', color: 'var(--on-accent)' }}
           >
             <span>Open in Workspace</span>
             <ArrowRight className="w-4 h-4" />
@@ -411,8 +411,8 @@ export const ProjectsView: React.FC<{
                 <button
                   type="button"
                   onClick={() => onOpenProject(proj.id)}
-                  className="px-4 py-2 rounded-lg text-xs font-semibold text-white inline-flex items-center justify-center gap-2 cursor-pointer"
-                  style={{ backgroundColor: 'var(--accent)' }}
+                  className="px-4 py-2 rounded-lg text-xs font-semibold inline-flex items-center justify-center gap-2 cursor-pointer"
+                  style={{ backgroundColor: 'var(--accent)', color: 'var(--on-accent)' }}
                 >
                   <FolderGit2 className="w-3.5 h-3.5" />
                   <span>{done ? 'Review in IDE' : 'Open Project in IDE'}</span>
@@ -560,8 +560,8 @@ export const ProgressView: React.FC<{
                   <button
                     type="button"
                     onClick={() => setCertProject(proj)}
-                    className="px-3 py-1.5 rounded-lg text-xs font-semibold text-white cursor-pointer"
-                    style={{ backgroundColor: 'var(--accent)' }}
+                    className="px-3 py-1.5 rounded-lg text-xs font-semibold cursor-pointer"
+                    style={{ backgroundColor: 'var(--accent)', color: 'var(--on-accent)' }}
                   >
                     View Certificate
                   </button>

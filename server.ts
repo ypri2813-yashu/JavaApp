@@ -1,14 +1,20 @@
 import express from 'express';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { GoogleGenAI } from '@google/genai';
 import {
+  clearWorkspaceSqlStore,
   executeSqlCommand,
+  formatMySqlTable,
+  getOrCreateWorkspaceSqlStore,
   getSpringBootRuntime,
   invokeSpringBootEndpoint,
+  runSqlWorkspace,
   runStandaloneJava,
   runTestSuite,
+  splitSqlStatements,
   startSpringBootServer,
   stopSpringBootServer,
   validateJavaSyntax,
@@ -116,7 +122,8 @@ async function resolveAiTokens(value: unknown): Promise<unknown> {
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
-const WORKSPACE_ROOT = path.resolve(__dirname, '.javalab-workspaces');
+// Store user workspaces in OS temp dir so file writes never trigger Vite dev watcher/HMR
+const WORKSPACE_ROOT = path.join(os.tmpdir(), 'javalab-workspaces');
 
 if (!fs.existsSync(WORKSPACE_ROOT)) {
   fs.mkdirSync(WORKSPACE_ROOT, { recursive: true });
@@ -216,12 +223,24 @@ function loadSavedFilesFromDisk(
   const deletedSet = readDeletedSet(dir);
   const merged: ProjectFile[] = [];
 
+  const readOnlyNonJavaContents = new Set(
+    starterFiles
+      .filter((sf) => sf.readOnly && sf.language !== 'java')
+      .map((sf) => sf.content)
+  );
+
   for (const sf of starterFiles) {
     if (deletedSet.has(sf.path)) continue;
     try {
       const abs = resolveWorkspaceFile(dir, sf.path);
       if (fs.existsSync(abs)) {
-        merged.push({ ...sf, content: fs.readFileSync(abs, 'utf8') });
+        const diskContent = fs.readFileSync(abs, 'utf8');
+        // Self-heal if a prior editor transition bug wrote a readOnly config/sql file over a .java file
+        if (sf.language === 'java' && readOnlyNonJavaContents.has(diskContent)) {
+          merged.push(sf);
+          continue;
+        }
+        merged.push({ ...sf, content: diskContent });
         continue;
       }
     } catch {
@@ -352,6 +371,7 @@ async function createServer() {
       }
       const key = `${sessionId}:${itemId}`;
       stopSpringBootServer(key);
+      clearWorkspaceSqlStore(key);
       res.json({ ok: true });
     } catch (err) {
       res.status(400).json({ ok: false, error: err instanceof Error ? err.message : 'Reset failed' });
@@ -426,6 +446,27 @@ async function createServer() {
           handler: `${r.controllerName}.${r.methodName}()`,
         })) ?? [],
     });
+  });
+
+  // Direct SQL / MySQL workspace execution
+  app.post('/api/execute/sql', (req, res) => {
+    try {
+      const sessionId = sanitizeId(req.body?.sessionId, 'local');
+      const itemId = sanitizeId(req.body?.itemId, 'lesson');
+      const files = Array.isArray(req.body?.files) ? (req.body.files as ProjectFile[]) : [];
+      persistFilesToDisk(sessionId, itemId, files);
+      const result = runSqlWorkspace(files);
+      res.json(result);
+    } catch (err) {
+      res.status(500).json({
+        success: false,
+        stdout: '',
+        stderr: err instanceof Error ? err.message : 'SQL execution error',
+        diagnostics: [],
+        compileTimeMs: 0,
+        runTimeMs: 0,
+      });
+    }
   });
 
   // Automated test suite execution (mvn test)
@@ -672,25 +713,89 @@ async function createServer() {
         });
       }
 
-      if (commandRaw.startsWith('sql ') || commandRaw.startsWith('mysql ')) {
-        const query = commandRaw
-          .replace(/^(sql|mysql(?:\s+-e)?)\s+/, '')
-          .replace(/^['"]|['"]$/g, '');
+      if (
+        commandRaw === 'sql' ||
+        commandRaw === 'mysql' ||
+        commandRaw.startsWith('sql ') ||
+        commandRaw.startsWith('mysql ')
+      ) {
         const rt = getSpringBootRuntime(workspaceKey);
-        const tables = rt?.sqlTables ?? {
-          students: [
-            { id: 1, name: 'Elena Rostova', email: 'elena@javalab.dev', major: 'Computer Science' },
-            { id: 2, name: 'Marcus Chen', email: 'marcus@javalab.dev', major: 'Backend Systems' },
-          ],
-        };
-        const sqlRes = executeSqlCommand(tables, query);
-        if (!sqlRes.success) {
-          return res.json({ ok: false, kind: 'stderr', output: sqlRes.message });
+        const tables = rt?.sqlTables ?? getOrCreateWorkspaceSqlStore(workspaceKey, files);
+        let queryText = commandRaw
+          .replace(/^(?:sql|mysql)\b/, '')
+          .trim();
+
+        // Handle flags like `mysql -e "..."` or `mysql -u root -p -e "..."`
+        const execFlagMatch = queryText.match(/(?:^|\s)-e\s+([\s\S]+)$/);
+        if (execFlagMatch) {
+          queryText = execFlagMatch[1].trim();
         }
-        const tableOut = sqlRes.rows
-          ? `${JSON.stringify(sqlRes.rows, null, 2)}\n${sqlRes.message}`
-          : sqlRes.message;
-        return res.json({ ok: true, kind: 'success', output: tableOut });
+
+        // Unwrap matching outer quotes if user wrapped the full query string
+        if (
+          (queryText.startsWith('"') && queryText.endsWith('"') && queryText.length >= 2) ||
+          (queryText.startsWith("'") && queryText.endsWith("'") && queryText.length >= 2)
+        ) {
+          queryText = queryText.slice(1, -1).trim();
+        }
+
+        if (!queryText) {
+          const showRes = executeSqlCommand(tables, 'SHOW TABLES');
+          const tblOut = showRes.rows ? formatMySqlTable(showRes.rows) : '';
+          return res.json({
+            ok: true,
+            kind: 'info',
+            output: [
+              'MySQL 8.0 Sandbox CLI (javalab_db)',
+              'Usage:',
+              '  sql "SELECT * FROM students;"',
+              '  mysql -e "SHOW TABLES;"',
+              '  mysql < queries.sql',
+              '',
+              tblOut,
+            ].join('\n'),
+          });
+        }
+
+        // Support `mysql < file.sql` or `sql file.sql`
+        const fileRedirectMatch = queryText.match(/^(?:<\s*)?([^\s]+\.sql)$/i);
+        if (fileRedirectMatch) {
+          const target = fileRedirectMatch[1];
+          const foundFile = files.find(
+            (f) => f.name === target || f.path === target || f.path.endsWith(`/${target}`)
+          );
+          if (!foundFile) {
+            return res.json({
+              ok: false,
+              kind: 'stderr',
+              output: `mysql: ${target}: No such .sql file in workspace`,
+            });
+          }
+          queryText = foundFile.content;
+        }
+
+        const stmts = splitSqlStatements(queryText);
+        if (stmts.length === 0) {
+          return res.json({ ok: false, kind: 'stderr', output: 'Empty SQL command.' });
+        }
+
+        const outputs: string[] = [];
+        for (const stmt of stmts) {
+          const sqlRes = executeSqlCommand(tables, stmt.sql);
+          if (!sqlRes.success) {
+            return res.json({
+              ok: false,
+              kind: 'stderr',
+              output: outputs.length > 0 ? `${outputs.join('\n\n')}\n\n${sqlRes.message}` : sqlRes.message,
+            });
+          }
+          if (sqlRes.rows) {
+            outputs.push(`${formatMySqlTable(sqlRes.rows)}\n${sqlRes.message}`);
+          } else {
+            outputs.push(sqlRes.message);
+          }
+        }
+        return res.json({ ok: true, kind: 'success', output: outputs.join('\n\n') });
       }
 
       return res.json({
@@ -762,6 +867,15 @@ async function createServer() {
       body = {
         error: aiErr instanceof Error ? aiErr.message : 'Gemini API request failed',
       };
+    }
+    const explicitCt =
+      result.headers?.['Content-Type'] || result.headers?.['content-type'] || '';
+    if (
+      typeof body === 'string' &&
+      explicitCt &&
+      !explicitCt.toLowerCase().includes('application/json')
+    ) {
+      return res.status(status).send(body);
     }
     return res.status(status).json(body);
   });

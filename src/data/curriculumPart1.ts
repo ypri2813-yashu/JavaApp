@@ -862,11 +862,216 @@ public class Main {
     },
   },
   {
-    id: 'l3-exceptions-files',
+    id: 'l3-collections-queue-stack-map',
     levelId: 'level-3',
     levelNumber: 3,
     levelTitle: 'Intermediate Java',
     order: 2,
+    title: 'Collections: Queue, Stack & TreeMap',
+    subtitle: 'Waiting lines (FIFO), undo stacks (LIFO), and auto-sorted maps',
+    xp: 115,
+    estimatedMinutes: 12,
+    mode: 'java',
+    previewAppId: 'console',
+    conceptTitle: 'When Order Matters: Queue, Deque & TreeMap',
+    conceptExplanation:
+      'Different jobs need different ordering rules:\n• **`Queue` (`ArrayDeque` / `LinkedList`)**: First-In, First-Out (FIFO) — use `offer()` to join the back and `poll()` to take from the front.\n• **`Deque` as a Stack (`ArrayDeque`)**: Last-In, First-Out (LIFO) — use `push()` to put on top and `pop()` to take the latest item off the top.\n• **`TreeMap`**: Just like `HashMap`, except it keeps all keys **sorted automatically** (A–Z or 1–9), while `LinkedHashMap` keeps the exact order you inserted them.',
+    whyItMatters:
+      'Backends use Queues for print/email job lines, Stacks for Undo history, and TreeMaps for sorted leaderboards or menus.',
+    analogy:
+      'A Queue is a ticket line (first person in gets served first). A Stack is a pile of dinner plates (top plate comes off first). A TreeMap is a dictionary (every word lands in A–Z order).',
+    codeWalkthrough: [
+      {
+        snippet: 'Queue<String> printQueue = new ArrayDeque<>();',
+        useLabel: 'First-in, first-out line',
+        whatItDoes: '`offer("A")` joins the end of the line; `poll()` takes `"A"` from the front.',
+        whyNeeded: 'Ensures jobs run fairly in the order they arrived.',
+      },
+      {
+        snippet: 'Deque<String> undoStack = new ArrayDeque<>();',
+        useLabel: 'Last-in, first-out stack',
+        whatItDoes: '`push("Step1")` puts on top; `pop()` removes the newest item.',
+        whyNeeded: 'Perfect for Undo buttons, browser Back history, and checking matching brackets.',
+      },
+      {
+        snippet: 'Map<String, Integer> scores = new TreeMap<>();',
+        useLabel: 'Auto-sorted keys',
+        whatItDoes: 'Automatically sorts keys (`"Alex"` before `"Zoe"`) no matter which order you `put()` them.',
+        whyNeeded: 'Saves you from manually sorting keys every time you display a map.',
+      },
+    ],
+    taskDescription:
+      'In `Main.java`: (1) Offer `"Invoice.pdf"` then `"Report.pdf"` to `printQueue`, then print `"Next job: " + printQueue.poll()`. (2) Push `"Typed Hi"` then `"Added !"` onto `undoStack`, then print `"Undo action: " + undoStack.pop()`. (3) Put `"Zoe" -> 95` and `"Alex" -> 88` into `TreeMap` `scores`, and print `"Sorted keys: " + scores.keySet()`.',
+    expectedOutput:
+      'Next job: Invoice.pdf\nUndo action: Added !\nSorted keys: [Alex, Zoe]',
+    hints: [
+      'Use `printQueue.offer("Invoice.pdf"); printQueue.offer("Report.pdf");` then `printQueue.poll()`.',
+      'Use `undoStack.push("Typed Hi"); undoStack.push("Added !");` then `undoStack.pop()`.',
+      'Use `scores.put("Zoe", 95); scores.put("Alex", 88);` — `TreeMap` sorts `scores.keySet()` automatically to `[Alex, Zoe]`.',
+    ],
+    suggestedCommand: 'java Main.java',
+    files: [
+      {
+        path: 'Main.java',
+        name: 'Main.java',
+        language: 'java',
+        content: `import java.util.*;
+
+public class Main {
+    public static void main(String[] args) {
+        Queue<String> printQueue = new ArrayDeque<>();
+        // TODO: Offer "Invoice.pdf" and "Report.pdf", then print "Next job: " + printQueue.poll()
+
+        Deque<String> undoStack = new ArrayDeque<>();
+        // TODO: Push "Typed Hi" and "Added !", then print "Undo action: " + undoStack.pop()
+
+        Map<String, Integer> scores = new TreeMap<>();
+        // TODO: Put "Zoe"->95 and "Alex"->88, then print "Sorted keys: " + scores.keySet()
+        
+    }
+}
+`,
+      },
+    ],
+    testCases: [
+      {
+        id: 'tc-1',
+        name: 'Processes Queue in FIFO order',
+        description: 'Prints Next job: Invoice.pdf',
+        type: 'stdout',
+        expectedContains: ['Next job: Invoice.pdf'],
+      },
+      {
+        id: 'tc-2',
+        name: 'Pops Stack in LIFO order and sorts TreeMap keys',
+        description: 'Prints Undo action: Added ! and Sorted keys: [Alex, Zoe]',
+        type: 'stdout',
+        hidden: true,
+        expectedContains: ['Undo action: Added !', 'Sorted keys: [Alex, Zoe]'],
+      },
+    ],
+    quiz: {
+      question: 'Which Map automatically keeps its keys sorted in alphabetical/natural order?',
+      options: ['HashMap', 'TreeMap', 'ArrayDeque', 'HashSet'],
+      correctIndex: 1,
+      explanation: 'TreeMap stores keys in sorted natural order (or using a custom Comparator).',
+    },
+  },
+  {
+    id: 'l3-collections-sorting-comparable',
+    levelId: 'level-3',
+    levelNumber: 3,
+    levelTitle: 'Intermediate Java',
+    order: 3,
+    title: 'Sorting Objects: Comparable & Comparator',
+    subtitle: 'Sort lists of custom objects like Tasks or Products cleanly',
+    xp: 120,
+    estimatedMinutes: 12,
+    mode: 'java',
+    previewAppId: 'console',
+    conceptTitle: 'Teaching Java How to Sort Custom Objects',
+    conceptExplanation:
+      'Java already knows how to sort numbers (`1, 2, 3`) and words (`"A", "B"`). When you build your own class like `Task(name, priority)`, you tell Java how to sort it in two ways:\n• **`Comparable`**: Implement `compareTo(other)` inside the class for its **one natural default order**.\n• **`Comparator`**: Pass a quick sorting rule like `Comparator.comparingInt(Task::getPriority)` whenever you want to sort by a specific field!',
+    whyItMatters:
+      'Every store or dashboard API lets users sort items—by lowest price, highest priority, or newest date.',
+    analogy:
+      '`Comparable` is how a library normally shelves books (by title). A `Comparator` is a special instruction saying: *"Today, sort them by page count instead!"*',
+    codeWalkthrough: [
+      {
+        snippet: 'tasks.sort(Comparator.comparingInt(Task::getPriority));',
+        useLabel: 'Sort by a specific field',
+        whatItDoes: 'Compares two `Task` objects by their integer `priority` (smallest first).',
+        whyNeeded: 'Works cleanly in one line without writing a manual bubble sort loop.',
+      },
+      {
+        snippet: 'public int compareTo(Task other)',
+        useLabel: 'Default natural order',
+        whatItDoes: 'Returns negative if `this` comes before `other`, `0` if equal, positive if after.',
+        whyNeeded: 'Lets `Collections.sort(tasks)` work automatically without passing a Comparator.',
+      },
+    ],
+    taskDescription:
+      'In `Main.java`, sort `tasks` by `priority` ascending (1 first, then 2, then 3) using `tasks.sort(Comparator.comparingInt(Task::getPriority));`, then loop and print each `Task` (which prints `[priority] name`).',
+    expectedOutput: '[1] Deploy\n[2] Tests\n[3] Email',
+    hints: [
+      'Call `tasks.sort(Comparator.comparingInt(Task::getPriority));` (or `Comparator.comparingInt(t -> t.getPriority())`).',
+      'Then loop `for (Task t : tasks) { System.out.println(t); }`',
+    ],
+    suggestedCommand: 'java Main.java',
+    files: [
+      {
+        path: 'Task.java',
+        name: 'Task.java',
+        language: 'java',
+        content: `public class Task {
+    private String name;
+    private int priority;
+
+    public Task(String name, int priority) {
+        this.name = name;
+        this.priority = priority;
+    }
+
+    public String getName() { return name; }
+    public int getPriority() { return priority; }
+
+    @Override
+    public String toString() {
+        return "[" + priority + "] " + name;
+    }
+}
+`,
+      },
+      {
+        path: 'Main.java',
+        name: 'Main.java',
+        language: 'java',
+        content: `import java.util.*;
+
+public class Main {
+    public static void main(String[] args) {
+        List<Task> tasks = new ArrayList<>();
+        tasks.add(new Task("Email", 3));
+        tasks.add(new Task("Deploy", 1));
+        tasks.add(new Task("Tests", 2));
+
+        // TODO: Sort tasks by priority ascending using Comparator.comparingInt(Task::getPriority)
+
+        for (Task t : tasks) {
+            System.out.println(t);
+        }
+    }
+}
+`,
+      },
+    ],
+    testCases: [
+      {
+        id: 'tc-1',
+        name: 'Sorts custom Task objects by priority ascending',
+        description: 'Prints [1] Deploy, [2] Tests, [3] Email in order',
+        type: 'stdout',
+        expectedContains: ['[1] Deploy\n[2] Tests\n[3] Email'],
+      },
+    ],
+    quiz: {
+      question: 'When is Comparator better than Comparable?',
+      options: [
+        'When you need multiple different sort orders (e.g., sort by price OR by name) without changing the model class',
+        'When sorting primitive int variables',
+        'Comparator removes duplicates from a list',
+        'Comparable only works on Strings',
+      ],
+      correctIndex: 0,
+      explanation: 'Comparable defines one default order inside the class, while Comparator lets you pass any custom sort order externally.',
+    },
+  },
+  {
+    id: 'l3-exceptions-files',
+    levelId: 'level-3',
+    levelNumber: 3,
+    levelTitle: 'Intermediate Java',
+    order: 4,
     title: 'Exception Handling & File I/O',
     subtitle: 'Handle errors safely and save files',
     xp: 120,
@@ -955,7 +1160,7 @@ public class Main {
     levelId: 'level-3',
     levelNumber: 3,
     levelTitle: 'Intermediate Java',
-    order: 3,
+    order: 5,
     title: 'Generics, Lambdas & Streams',
     subtitle: 'Filter and sort lists in one clean chain',
     xp: 130,

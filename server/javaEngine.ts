@@ -60,6 +60,7 @@ interface ParsedClass {
   autowiredFields: { fieldName: string; typeName: string }[];
   constructorDeps: { paramName: string; typeName: string }[];
   fields: { name: string; type: string; annotations: string[] }[];
+  hasMain?: boolean;
   rawSource: string;
 }
 
@@ -324,7 +325,7 @@ export function validateJavaSyntax(files: ProjectFile[]): {
       }
       // Likely missing semicolon on statement
       if (
-        /^(package |import |return\b|throw |break|continue|System\.|var |int |long |double |float |boolean |char |byte |short |String |List<|ArrayList<|Map<|HashMap<|Set<|HashSet<|this\.|[a-zA-Z_]\w*\s*=|[a-zA-Z_]\w*(?:\.[a-zA-Z_]\w*)+\(.*\)$)/.test(
+        /^(package |import |return\b|throw |break|continue|System\.|var |int |long |double |float |boolean |char |byte |short |String |List<|ArrayList<|LinkedList<|Queue<|Deque<|ArrayDeque<|PriorityQueue<|Map<|HashMap<|LinkedHashMap<|TreeMap<|ConcurrentHashMap<|Set<|HashSet<|LinkedHashSet<|TreeSet<|BlockingQueue<|ArrayBlockingQueue<|LinkedBlockingQueue<|Thread |Runnable |ExecutorService |CompletableFuture<|Future<|AtomicInteger |AtomicLong |AtomicBoolean |ReentrantLock |CountDownLatch |this\.|[a-zA-Z_]\w*\s*=|[a-zA-Z_]\w*(?:\.[a-zA-Z_]\w*)+\(.*\)$)/.test(
           trimmed
         )
       ) {
@@ -661,6 +662,7 @@ function parseJavaClasses(files: ProjectFile[]): ParsedClass[] {
         autowiredFields,
         constructorDeps,
         fields,
+        hasMain: /(?:public\s+static|static\s+public)\s+void\s+main\s*\(/.test(classBody),
         rawSource: rawSrc,
       });
     }
@@ -839,6 +841,9 @@ function transpileJavaSourceToJS(javaSources: string[]): string {
   // Strip annotations cleanly (safe: strings are protected as __JLIT_n__)
   code = stripBalancedAnnotations(code);
 
+  // Rewrite simple anonymous Runnable / Thread / Comparator classes before class extraction
+  code = rewriteAnonymousInnerClasses(code);
+
   // Handle interfaces -> skip interface declarations so they don't break JS syntax
   code = removeInterfaces(code);
 
@@ -848,6 +853,51 @@ function transpileJavaSourceToJS(javaSources: string[]): string {
   // Transform Java classes and methods block by block
   const jsCode = prebuiltJs.join('\n') + '\n' + transformJavaClassesToJS(cleanedCode);
   return restoreLiterals(jsCode, literals);
+}
+
+function rewriteAnonymousInnerClasses(src: string): string {
+  const anonRe = /\bnew\s+(Runnable|Thread|Comparator)(?:\s*<[^>]*>)?\s*\(\s*\)\s*\{/g;
+  let out = '';
+  let lastIndex = 0;
+  let match: RegExpExecArray | null;
+
+  while ((match = anonRe.exec(src)) !== null) {
+    out += src.slice(lastIndex, match.index);
+    const kind = match[1];
+    const bodyStart = match.index + match[0].length;
+    let depth = 1;
+    let i = bodyStart;
+    while (i < src.length && depth > 0) {
+      if (src[i] === '{') depth++;
+      else if (src[i] === '}') depth--;
+      i++;
+    }
+    const inner = src.slice(bodyStart, i - 1);
+    if (kind === 'Runnable' || kind === 'Thread') {
+      const runMatch = inner.match(/\bpublic\s+void\s+run\s*\(\s*\)\s*\{([\s\S]*)\}\s*$/);
+      if (runMatch) {
+        const lambdaExpr = `() => {\n${runMatch[1]}\n}`;
+        out += kind === 'Thread' ? `new Thread(${lambdaExpr})` : lambdaExpr;
+      } else {
+        out += src.slice(match.index, i);
+      }
+    } else if (kind === 'Comparator') {
+      const cmpMatch = inner.match(
+        /\bpublic\s+int\s+compare\s*\(\s*[\w.<>[\]\s]+\s+([A-Za-z_]\w*)\s*,\s*[\w.<>[\]\s]+\s+([A-Za-z_]\w*)\s*\)\s*\{([\s\S]*)\}\s*$/
+      );
+      if (cmpMatch) {
+        out += `(${cmpMatch[1]}, ${cmpMatch[2]}) => {\n${cmpMatch[3]}\n}`;
+      } else {
+        out += src.slice(match.index, i);
+      }
+    } else {
+      out += src.slice(match.index, i);
+    }
+    lastIndex = i;
+    anonRe.lastIndex = i;
+  }
+  out += src.slice(lastIndex);
+  return out;
 }
 
 function transformEnumsAndRecords(src: string): { cleanedCode: string; prebuiltJs: string[] } {
@@ -1553,6 +1603,8 @@ function transformJavaBlock(
 ): string {
   let code = rewriteTryWithResources(body);
   code = rewriteJavaSwitchConstructs(code);
+  // Strip synchronized(lock) { ... } blocks cleanly in single-VM sandbox
+  code = code.replace(/\bsynchronized\s*\([^)]+\)\s*\{/g, '{');
 
   // Integer division truncation for typed int/long declarations: int avg = total / count;
   code = code.replace(
@@ -1587,7 +1639,7 @@ function transformJavaBlock(
   code = code.replace(/catch\s*\(\s*[\w.|]+\s+([a-zA-Z_]\w*)\s*\)/g, 'catch ($1)');
 
   // Variable declarations (handles nested generics, spaced arrays `String []`, and consecutive same-line decls)
-  const javaTypes = `(?:var|int|long|double|float|boolean|char|short|byte|String|Integer|Long|Double|Boolean|Object|Scanner|File|FileWriter|BufferedReader|StringBuilder|LocalDate|LocalDateTime|MultipartFile|ResponseEntity(?:\\s*${GENERIC_ARGS_RE})?|Optional(?:\\s*${GENERIC_ARGS_RE})?|List(?:\\s*${GENERIC_ARGS_RE})?|ArrayList(?:\\s*${GENERIC_ARGS_RE})?|Map(?:\\s*${GENERIC_ARGS_RE})?|HashMap(?:\\s*${GENERIC_ARGS_RE})?|Set(?:\\s*${GENERIC_ARGS_RE})?|HashSet(?:\\s*${GENERIC_ARGS_RE})?|[A-Z][A-Za-z0-9_]*(?:\\s*${GENERIC_ARGS_RE})?)(?:\\s*\\[\\s*\\])*`;
+  const javaTypes = `(?:var|int|long|double|float|boolean|char|short|byte|String|Integer|Long|Double|Boolean|Object|Scanner|File|FileWriter|BufferedReader|StringBuilder|LocalDate|LocalDateTime|MultipartFile|Thread|Runnable|ExecutorService|AtomicInteger|AtomicLong|AtomicBoolean|ReentrantLock|CountDownLatch|ResponseEntity(?:\\s*${GENERIC_ARGS_RE})?|Optional(?:\\s*${GENERIC_ARGS_RE})?|List(?:\\s*${GENERIC_ARGS_RE})?|ArrayList(?:\\s*${GENERIC_ARGS_RE})?|LinkedList(?:\\s*${GENERIC_ARGS_RE})?|CopyOnWriteArrayList(?:\\s*${GENERIC_ARGS_RE})?|Queue(?:\\s*${GENERIC_ARGS_RE})?|Deque(?:\\s*${GENERIC_ARGS_RE})?|ArrayDeque(?:\\s*${GENERIC_ARGS_RE})?|PriorityQueue(?:\\s*${GENERIC_ARGS_RE})?|BlockingQueue(?:\\s*${GENERIC_ARGS_RE})?|ArrayBlockingQueue(?:\\s*${GENERIC_ARGS_RE})?|LinkedBlockingQueue(?:\\s*${GENERIC_ARGS_RE})?|Map(?:\\s*${GENERIC_ARGS_RE})?|HashMap(?:\\s*${GENERIC_ARGS_RE})?|LinkedHashMap(?:\\s*${GENERIC_ARGS_RE})?|TreeMap(?:\\s*${GENERIC_ARGS_RE})?|ConcurrentHashMap(?:\\s*${GENERIC_ARGS_RE})?|Set(?:\\s*${GENERIC_ARGS_RE})?|HashSet(?:\\s*${GENERIC_ARGS_RE})?|LinkedHashSet(?:\\s*${GENERIC_ARGS_RE})?|TreeSet(?:\\s*${GENERIC_ARGS_RE})?|CompletableFuture(?:\\s*${GENERIC_ARGS_RE})?|Future(?:\\s*${GENERIC_ARGS_RE})?|Comparator(?:\\s*${GENERIC_ARGS_RE})?|[A-Z][A-Za-z0-9_]*(?:\\s*${GENERIC_ARGS_RE})?)(?:\\s*\\[\\s*\\])*`;
 
   const varDeclRegex = new RegExp(
     `(?<=^|[;{}\n])(\\s*)(?:final\\s+)?${javaTypes}\\s+([a-zA-Z_]\\w*)\\s*(?:\\[\\s*\\]\\s*)?(=|;)`,
@@ -1657,8 +1709,17 @@ function transformJavaBlock(
 function transformJavaExpressions(expr: string): string {
   let code = expr;
 
-  // Java lambdas: (a, b) -> ... or x -> ...
-  code = code.replace(/\(([^()]*)\)\s*->/g, '($1) =>');
+  // Java lambdas: (Student s) -> ..., (a, b) -> ..., () -> ..., x -> ...
+  code = code.replace(/\(([^()]*)\)\s*->/g, (_m, paramsStr: string) => {
+    const trimmed = paramsStr.trim();
+    if (!trimmed) return '() =>';
+    const stripped = splitTopLevelCommas(trimmed).map((p) => {
+      const cleaned = p.trim().replace(/\[\s*\]/g, '').trim();
+      const tokens = cleaned.split(/\s+/);
+      return tokens[tokens.length - 1] || cleaned;
+    });
+    return `(${stripped.join(', ')}) =>`;
+  });
   code = code.replace(/\b([a-zA-Z_]\w*)\s*->/g, '($1) =>');
 
   // Java instanceof (supports boxed/primitive Strings, Numbers, Booleans, Collections & classes)
@@ -1671,7 +1732,10 @@ function transformJavaExpressions(expr: string): string {
   code = code.replace(/\bString::toUpperCase\b/g, '(s) => s.toUpperCase()');
   code = code.replace(/\bString::toLowerCase\b/g, '(s) => s.toLowerCase()');
   code = code.replace(/\bSystem\.out::println\b/g, '(x) => System.out.println(x)');
-  code = code.replace(/([A-Za-z_]\w*)::([a-zA-Z_]\w*)/g, '(x) => (x && x.$2 ? x.$2() : $1.$2(x))');
+  code = code.replace(
+    /([A-Za-z_]\w*)::([a-zA-Z_]\w*)/g,
+    '(x) => (x && typeof x.$2 === "function" ? x.$2() : $1.$2(x))'
+  );
 
   // new String(bytes, ...) -> __javaNewString(bytes, ...)
   code = code.replace(/\bnew\s+String\s*\(/g, '__javaNewString(');
@@ -1961,6 +2025,18 @@ function createJavaStdLib(
       }
       return this.length !== before;
     }
+    sort(cmp?: (a: unknown, b: unknown) => number) {
+      const fn =
+        cmp ??
+        ((a: unknown, b: unknown) => {
+          if (a && typeof (a as { compareTo?: (o: unknown) => number }).compareTo === 'function') {
+            return (a as { compareTo: (o: unknown) => number }).compareTo(b);
+          }
+          if (typeof a === 'number' && typeof b === 'number') return a - b;
+          return String(a).localeCompare(String(b));
+        });
+      return super.sort(fn);
+    }
     clear() {
       this.length = 0;
     }
@@ -1972,8 +2048,204 @@ function createJavaStdLib(
     }
   }
 
+  class LinkedList extends ArrayList {
+    addFirst(v: unknown) {
+      this.unshift(v);
+    }
+    addLast(v: unknown) {
+      this.push(v);
+    }
+    removeFirst() {
+      if (this.length === 0) throw new Error('NoSuchElementException: LinkedList is empty');
+      return this.shift();
+    }
+    removeLast() {
+      if (this.length === 0) throw new Error('NoSuchElementException: LinkedList is empty');
+      return this.pop();
+    }
+    getFirst() {
+      if (this.length === 0) throw new Error('NoSuchElementException: LinkedList is empty');
+      return this[0];
+    }
+    getLast() {
+      if (this.length === 0) throw new Error('NoSuchElementException: LinkedList is empty');
+      return this[this.length - 1];
+    }
+    offer(v: unknown) {
+      this.push(v);
+      return true;
+    }
+    poll() {
+      return this.length === 0 ? null : this.shift();
+    }
+    peek() {
+      return this.length === 0 ? null : this[0];
+    }
+    pushItem(v: unknown) {
+      this.unshift(v);
+    }
+  }
+
+  class ArrayDeque {
+    private items: unknown[] = [];
+    constructor(initial?: unknown) {
+      if (initial && typeof (initial as Iterable<unknown>)[Symbol.iterator] === 'function') {
+        for (const x of initial as Iterable<unknown>) this.items.push(x);
+      }
+    }
+    offer(v: unknown) {
+      this.items.push(v);
+      return true;
+    }
+    offerLast(v: unknown) {
+      this.items.push(v);
+      return true;
+    }
+    offerFirst(v: unknown) {
+      this.items.unshift(v);
+      return true;
+    }
+    add(v: unknown) {
+      this.items.push(v);
+      return true;
+    }
+    addLast(v: unknown) {
+      this.items.push(v);
+    }
+    addFirst(v: unknown) {
+      this.items.unshift(v);
+    }
+    poll() {
+      return this.items.length === 0 ? null : this.items.shift();
+    }
+    pollFirst() {
+      return this.items.length === 0 ? null : this.items.shift();
+    }
+    pollLast() {
+      return this.items.length === 0 ? null : this.items.pop();
+    }
+    peek() {
+      return this.items.length === 0 ? null : this.items[0];
+    }
+    peekFirst() {
+      return this.items.length === 0 ? null : this.items[0];
+    }
+    peekLast() {
+      return this.items.length === 0 ? null : this.items[this.items.length - 1];
+    }
+    push(v: unknown) {
+      this.items.unshift(v);
+    }
+    pop() {
+      if (this.items.length === 0) throw new Error('NoSuchElementException: Deque is empty');
+      return this.items.shift();
+    }
+    remove() {
+      if (this.items.length === 0) throw new Error('NoSuchElementException: Deque is empty');
+      return this.items.shift();
+    }
+    size() {
+      return this.items.length;
+    }
+    __size() {
+      return this.items.length;
+    }
+    isEmpty() {
+      return this.items.length === 0;
+    }
+    __isEmpty() {
+      return this.items.length === 0;
+    }
+    contains(v: unknown) {
+      return this.items.includes(v);
+    }
+    __contains(v: unknown) {
+      return this.items.includes(v);
+    }
+    clear() {
+      this.items.length = 0;
+    }
+    stream() {
+      return new JavaStream([...this.items]);
+    }
+    [Symbol.iterator]() {
+      return this.items[Symbol.iterator]();
+    }
+    toString() {
+      return `[${this.items.map(String).join(', ')}]`;
+    }
+    toJSON() {
+      return [...this.items];
+    }
+  }
+
+  class PriorityQueue {
+    private items: unknown[] = [];
+    private cmp: (a: unknown, b: unknown) => number;
+    constructor(cmpOrCap?: unknown) {
+      if (typeof cmpOrCap === 'function') {
+        this.cmp = cmpOrCap as (a: unknown, b: unknown) => number;
+      } else {
+        this.cmp = (a: unknown, b: unknown) => {
+          if (a && typeof (a as { compareTo?: (o: unknown) => number }).compareTo === 'function') {
+            return (a as { compareTo: (o: unknown) => number }).compareTo(b);
+          }
+          if (typeof a === 'number' && typeof b === 'number') return a - b;
+          return String(a).localeCompare(String(b));
+        };
+      }
+    }
+    offer(v: unknown) {
+      this.items.push(v);
+      this.items.sort(this.cmp);
+      return true;
+    }
+    add(v: unknown) {
+      return this.offer(v);
+    }
+    poll() {
+      return this.items.length === 0 ? null : this.items.shift();
+    }
+    peek() {
+      return this.items.length === 0 ? null : this.items[0];
+    }
+    size() {
+      return this.items.length;
+    }
+    __size() {
+      return this.items.length;
+    }
+    isEmpty() {
+      return this.items.length === 0;
+    }
+    __isEmpty() {
+      return this.items.length === 0;
+    }
+    contains(v: unknown) {
+      return this.items.includes(v);
+    }
+    __contains(v: unknown) {
+      return this.items.includes(v);
+    }
+    clear() {
+      this.items.length = 0;
+    }
+    stream() {
+      return new JavaStream([...this.items]);
+    }
+    [Symbol.iterator]() {
+      return this.items[Symbol.iterator]();
+    }
+    toString() {
+      return `[${this.items.map(String).join(', ')}]`;
+    }
+    toJSON() {
+      return [...this.items];
+    }
+  }
+
   class HashMap {
-    private store = new Map<string, unknown>();
+    protected store = new Map<string, unknown>();
     put(k: unknown, v: unknown) {
       const key = String(k);
       const prev = this.store.get(key) ?? null;
@@ -2052,25 +2324,88 @@ function createJavaStdLib(
     isEmpty() {
       return this.store.size === 0;
     }
+    merge(k: unknown, v: unknown, fn: (oldVal: unknown, newVal: unknown) => unknown) {
+      const key = String(k);
+      if (!this.store.has(key)) {
+        this.store.set(key, v);
+        return v;
+      }
+      const next = fn(this.store.get(key), v);
+      this.store.set(key, next);
+      return next;
+    }
     clear() {
       this.store.clear();
     }
+    protected entriesOrdered(): [string, unknown][] {
+      return [...this.store.entries()];
+    }
     toString() {
-      return `{${[...this.store.entries()].map(([k, v]) => `${k}=${v}`).join(', ')}}`;
+      return `{${this.entriesOrdered().map(([k, v]) => `${k}=${v}`).join(', ')}}`;
     }
     toJSON() {
       const obj: Record<string, unknown> = {};
-      for (const [k, v] of this.store.entries()) obj[k] = v;
+      for (const [k, v] of this.entriesOrdered()) obj[k] = v;
       return obj;
     }
   }
 
+  class LinkedHashMap extends HashMap {}
+  class ConcurrentHashMap extends HashMap {}
+
+  class TreeMap extends HashMap {
+    private sortKeys(keys: string[]): string[] {
+      const allNums = keys.length > 0 && keys.every((k) => !Number.isNaN(Number(k)));
+      return [...keys].sort((a, b) => (allNums ? Number(a) - Number(b) : a < b ? -1 : a > b ? 1 : 0));
+    }
+    protected override entriesOrdered(): [string, unknown][] {
+      const keys = this.sortKeys([...this.store.keys()]);
+      return keys.map((k) => [k, this.store.get(k)]);
+    }
+    override keySet() {
+      return new ArrayList(this.entriesOrdered().map(([k]) => k));
+    }
+    override values() {
+      return new ArrayList(this.entriesOrdered().map(([, v]) => v));
+    }
+    override entrySet() {
+      return new ArrayList(
+        this.entriesOrdered().map(([k, v]) => ({
+          getKey: () => k,
+          getValue: () => v,
+        }))
+      );
+    }
+    override forEach(fn: (k: string, v: unknown) => void) {
+      for (const [k, v] of this.entriesOrdered()) fn(k, v);
+    }
+    firstKey() {
+      const entries = this.entriesOrdered();
+      if (entries.length === 0) throw new Error('NoSuchElementException: TreeMap is empty');
+      return entries[0][0];
+    }
+    lastKey() {
+      const entries = this.entriesOrdered();
+      if (entries.length === 0) throw new Error('NoSuchElementException: TreeMap is empty');
+      return entries[entries.length - 1][0];
+    }
+  }
+
   class HashSet {
-    private store = new Set<unknown>();
+    protected store = new Set<unknown>();
     add(v: unknown) {
       const had = this.store.has(v);
       this.store.add(v);
       return !had;
+    }
+    addAll(other: Iterable<unknown>) {
+      let changed = false;
+      if (other && typeof other[Symbol.iterator] === 'function') {
+        for (const item of other) {
+          if (this.add(item)) changed = true;
+        }
+      }
+      return changed;
     }
     remove(v: unknown) {
       return this.store.delete(v);
@@ -2096,15 +2431,351 @@ function createJavaStdLib(
     clear() {
       this.store.clear();
     }
-    stream() {
-      return new JavaStream([...this.store.values()]);
-    }
-    [Symbol.iterator]() {
-      return this.store.values();
-    }
-    toJSON() {
+    protected orderedValues(): unknown[] {
       return [...this.store.values()];
     }
+    stream() {
+      return new JavaStream(this.orderedValues());
+    }
+    [Symbol.iterator]() {
+      return this.orderedValues()[Symbol.iterator]();
+    }
+    toString() {
+      return `[${this.orderedValues().map(String).join(', ')}]`;
+    }
+    toJSON() {
+      return this.orderedValues();
+    }
+  }
+
+  class LinkedHashSet extends HashSet {}
+
+  class TreeSet extends HashSet {
+    protected override orderedValues(): unknown[] {
+      return [...this.store.values()].sort((a, b) =>
+        typeof a === 'number' && typeof b === 'number' ? a - b : String(a) < String(b) ? -1 : String(a) > String(b) ? 1 : 0
+      );
+    }
+    first() {
+      const vals = this.orderedValues();
+      if (vals.length === 0) throw new Error('NoSuchElementException: TreeSet is empty');
+      return vals[0];
+    }
+    last() {
+      const vals = this.orderedValues();
+      if (vals.length === 0) throw new Error('NoSuchElementException: TreeSet is empty');
+      return vals[vals.length - 1];
+    }
+  }
+
+  let currentThreadName = 'main';
+  let nextThreadCounter = 1;
+
+  class JavaThread {
+    private target: (() => void) | null = null;
+    private threadName: string;
+    private alive = false;
+    constructor(targetOrName?: unknown, maybeName?: string) {
+      if (typeof targetOrName === 'function') {
+        this.target = targetOrName as () => void;
+        this.threadName = maybeName ? String(maybeName) : `Thread-${nextThreadCounter++}`;
+      } else if (targetOrName && typeof (targetOrName as { run?: () => void }).run === 'function') {
+        const obj = targetOrName as { run: () => void };
+        this.target = () => obj.run();
+        this.threadName = maybeName ? String(maybeName) : `Thread-${nextThreadCounter++}`;
+      } else if (typeof targetOrName === 'string') {
+        this.threadName = targetOrName;
+      } else {
+        this.threadName = `Thread-${nextThreadCounter++}`;
+      }
+    }
+    run() {
+      if (this.target) this.target();
+    }
+    start() {
+      const prev = currentThreadName;
+      currentThreadName = this.threadName;
+      this.alive = true;
+      try {
+        this.run();
+      } finally {
+        this.alive = false;
+        currentThreadName = prev;
+      }
+    }
+    join() {
+      this.alive = false;
+    }
+    getName() {
+      return this.threadName;
+    }
+    setName(name: string) {
+      this.threadName = String(name);
+    }
+    isAlive() {
+      return this.alive;
+    }
+    static sleep(_ms: number) {}
+    static currentThread() {
+      return {
+        getName: () => currentThreadName,
+      };
+    }
+  }
+
+  class AtomicInteger {
+    private val: number;
+    constructor(initial = 0) {
+      this.val = Math.trunc(Number(initial));
+    }
+    get() {
+      return this.val;
+    }
+    set(v: number) {
+      this.val = Math.trunc(Number(v));
+    }
+    getAndSet(v: number) {
+      const prev = this.val;
+      this.val = Math.trunc(Number(v));
+      return prev;
+    }
+    incrementAndGet() {
+      this.val += 1;
+      return this.val;
+    }
+    getAndIncrement() {
+      const prev = this.val;
+      this.val += 1;
+      return prev;
+    }
+    decrementAndGet() {
+      this.val -= 1;
+      return this.val;
+    }
+    getAndDecrement() {
+      const prev = this.val;
+      this.val -= 1;
+      return prev;
+    }
+    addAndGet(delta: number) {
+      this.val += Math.trunc(Number(delta));
+      return this.val;
+    }
+    getAndAdd(delta: number) {
+      const prev = this.val;
+      this.val += Math.trunc(Number(delta));
+      return prev;
+    }
+    compareAndSet(expect: number, update: number) {
+      if (this.val === Math.trunc(Number(expect))) {
+        this.val = Math.trunc(Number(update));
+        return true;
+      }
+      return false;
+    }
+    toString() {
+      return String(this.val);
+    }
+    valueOf() {
+      return this.val;
+    }
+  }
+
+  class AtomicLong extends AtomicInteger {}
+
+  class AtomicBoolean {
+    private val: boolean;
+    constructor(initial = false) {
+      this.val = Boolean(initial);
+    }
+    get() {
+      return this.val;
+    }
+    set(v: boolean) {
+      this.val = Boolean(v);
+    }
+    compareAndSet(expect: boolean, update: boolean) {
+      if (this.val === Boolean(expect)) {
+        this.val = Boolean(update);
+        return true;
+      }
+      return false;
+    }
+    toString() {
+      return String(this.val);
+    }
+  }
+
+  class ReentrantLock {
+    private locked = false;
+    lock() {
+      this.locked = true;
+    }
+    unlock() {
+      this.locked = false;
+    }
+    tryLock() {
+      if (this.locked) return false;
+      this.locked = true;
+      return true;
+    }
+    isLocked() {
+      return this.locked;
+    }
+  }
+
+  class CountDownLatch {
+    private count: number;
+    constructor(count: number) {
+      this.count = Math.max(0, Math.trunc(Number(count)));
+    }
+    countDown() {
+      if (this.count > 0) this.count -= 1;
+    }
+    await() {}
+    getCount() {
+      return this.count;
+    }
+  }
+
+  class ArrayBlockingQueue extends ArrayDeque {
+    private capacity: number;
+    constructor(capacity = 16) {
+      super();
+      this.capacity = Math.max(1, Math.trunc(Number(capacity)));
+    }
+    put(v: unknown) {
+      this.offer(v);
+    }
+    take() {
+      return this.poll();
+    }
+    remainingCapacity() {
+      return Math.max(0, this.capacity - this.size());
+    }
+  }
+
+  class JavaCompletableFuture {
+    constructor(private value: unknown) {}
+    static completedFuture(val: unknown) {
+      return new JavaCompletableFuture(val);
+    }
+    static supplyAsync(supplier: () => unknown, _executor?: unknown) {
+      const prev = currentThreadName;
+      currentThreadName = 'ForkJoinPool-worker-1';
+      try {
+        return new JavaCompletableFuture(supplier());
+      } finally {
+        currentThreadName = prev;
+      }
+    }
+    static runAsync(runnable: () => void, _executor?: unknown) {
+      const prev = currentThreadName;
+      currentThreadName = 'ForkJoinPool-worker-1';
+      try {
+        runnable();
+        return new JavaCompletableFuture(null);
+      } finally {
+        currentThreadName = prev;
+      }
+    }
+    static allOf(..._futures: unknown[]) {
+      return new JavaCompletableFuture(null);
+    }
+    thenApply(fn: (v: unknown) => unknown) {
+      return new JavaCompletableFuture(fn(this.value));
+    }
+    thenAccept(fn: (v: unknown) => void) {
+      fn(this.value);
+      return new JavaCompletableFuture(null);
+    }
+    thenRun(fn: () => void) {
+      fn();
+      return new JavaCompletableFuture(null);
+    }
+    exceptionally(_fn: (err: unknown) => unknown) {
+      return this;
+    }
+    join() {
+      return this.value;
+    }
+    get() {
+      return this.value;
+    }
+    isDone() {
+      return true;
+    }
+  }
+
+  function createExecutorService(poolSize = 2) {
+    let shutdownFlag = false;
+    let taskNum = 0;
+    const runWithPoolThread = (fn: () => unknown) => {
+      if (shutdownFlag) throw new Error('RejectedExecutionException: Executor has been shut down');
+      taskNum++;
+      const prev = currentThreadName;
+      currentThreadName = `pool-1-thread-${((taskNum - 1) % Math.max(1, poolSize)) + 1}`;
+      try {
+        return fn();
+      } finally {
+        currentThreadName = prev;
+      }
+    };
+    return {
+      execute: (task: (() => void) | { run: () => void }) => {
+        const fn = typeof task === 'function' ? task : () => task.run();
+        runWithPoolThread(fn);
+      },
+      submit: (task: (() => unknown) | { run?: () => void; call?: () => unknown }) => {
+        const fn =
+          typeof task === 'function'
+            ? task
+            : typeof task.call === 'function'
+            ? () => task.call!()
+            : () => task.run?.();
+        const res = runWithPoolThread(fn);
+        return {
+          get: () => res,
+          isDone: () => true,
+          cancel: () => false,
+        };
+      },
+      shutdown: () => {
+        shutdownFlag = true;
+      },
+      shutdownNow: () => {
+        shutdownFlag = true;
+        return new ArrayList();
+      },
+      isShutdown: () => shutdownFlag,
+      isTerminated: () => shutdownFlag,
+      awaitTermination: () => true,
+    };
+  }
+
+  function wrapComparator(cmp: (a: unknown, b: unknown) => number) {
+    const fn = cmp as ((a: unknown, b: unknown) => number) & {
+      reversed: () => unknown;
+      thenComparing: (other: unknown) => unknown;
+    };
+    fn.reversed = () => wrapComparator((a, b) => -cmp(a, b));
+    fn.thenComparing = (other: unknown) => {
+      const second =
+        typeof other === 'function' && other.length === 1
+          ? (a: unknown, b: unknown) => {
+              const va = (other as (x: unknown) => unknown)(a);
+              const vb = (other as (x: unknown) => unknown)(b);
+              return typeof va === 'number' && typeof vb === 'number'
+                ? va - vb
+                : String(va).localeCompare(String(vb));
+            }
+          : (other as (a: unknown, b: unknown) => number);
+      return wrapComparator((a, b) => {
+        const primary = cmp(a, b);
+        return primary !== 0 ? primary : second(a, b);
+      });
+    };
+    return fn;
   }
 
   class JavaOptional {
@@ -2143,6 +2814,22 @@ function createJavaStdLib(
     }
     map(fn: (v: unknown) => unknown) {
       return this.isPresent() ? JavaOptional.ofNullable(fn(this.value)) : JavaOptional.empty();
+    }
+    filter(pred: (v: unknown) => boolean) {
+      return this.isPresent() && pred(this.value) ? this : JavaOptional.empty();
+    }
+    flatMap(fn: (v: unknown) => JavaOptional) {
+      return this.isPresent() ? fn(this.value) : JavaOptional.empty();
+    }
+    ifPresent(fn: (v: unknown) => void) {
+      if (this.isPresent()) fn(this.value);
+    }
+    ifPresentOrElse(fn: (v: unknown) => void, emptyAction: () => void) {
+      if (this.isPresent()) fn(this.value);
+      else emptyAction();
+    }
+    orElseGet(supplier: () => unknown) {
+      return this.isPresent() ? this.value : supplier();
     }
   }
 
@@ -2257,6 +2944,9 @@ function createJavaStdLib(
       return this.dataBuffer.length === 0;
     }
     getBytes() {
+      return Buffer.from(this.dataBuffer);
+    }
+    __getBytes() {
       return Buffer.from(this.dataBuffer);
     }
     getInputStream() {
@@ -2504,6 +3194,12 @@ function createJavaStdLib(
     },
     __stringFormat: formatPrintf,
     ArrayList,
+    LinkedList,
+    CopyOnWriteArrayList: ArrayList,
+    ArrayDeque,
+    PriorityQueue,
+    ArrayBlockingQueue,
+    LinkedBlockingQueue: ArrayBlockingQueue,
     List: {
       of: (...args: unknown[]) => new ArrayList(args),
     },
@@ -2525,12 +3221,54 @@ function createJavaStdLib(
         return new JavaStream(items);
       },
     },
+    Comparator: {
+      comparing: (fn: (x: unknown) => unknown) =>
+        wrapComparator((a, b) => {
+          const va = fn(a);
+          const vb = fn(b);
+          if (typeof va === 'number' && typeof vb === 'number') return va - vb;
+          return String(va).localeCompare(String(vb));
+        }),
+      comparingInt: (fn: (x: unknown) => number) =>
+        wrapComparator((a, b) => Math.trunc(Number(fn(a))) - Math.trunc(Number(fn(b)))),
+      comparingLong: (fn: (x: unknown) => number) =>
+        wrapComparator((a, b) => Math.trunc(Number(fn(a))) - Math.trunc(Number(fn(b)))),
+      comparingDouble: (fn: (x: unknown) => number) =>
+        wrapComparator((a, b) => Number(fn(a)) - Number(fn(b))),
+      naturalOrder: () =>
+        wrapComparator((a, b) =>
+          typeof a === 'number' && typeof b === 'number' ? a - b : String(a).localeCompare(String(b))
+        ),
+      reverseOrder: () =>
+        wrapComparator((a, b) =>
+          typeof a === 'number' && typeof b === 'number' ? b - a : String(b).localeCompare(String(a))
+        ),
+    },
     Collections: {
-      sort: (list: unknown[]) =>
-        list.sort((a, b) => (typeof a === 'number' && typeof b === 'number' ? a - b : String(a).localeCompare(String(b)))),
+      sort: (list: unknown[], cmp?: (a: unknown, b: unknown) => number) =>
+        list.sort(
+          cmp ??
+            ((a, b) => {
+              if (a && typeof (a as { compareTo?: (o: unknown) => number }).compareTo === 'function') {
+                return (a as { compareTo: (o: unknown) => number }).compareTo(b);
+              }
+              return typeof a === 'number' && typeof b === 'number'
+                ? a - b
+                : String(a).localeCompare(String(b));
+            })
+        ),
       reverse: (list: unknown[]) => list.reverse(),
+      max: (list: unknown[]) =>
+        list.reduce((m, x) => (Number(x) > Number(m) ? x : m), list[0]),
+      min: (list: unknown[]) =>
+        list.reduce((m, x) => (Number(x) < Number(m) ? x : m), list[0]),
+      unmodifiableList: (list: unknown[]) => new ArrayList([...list]),
+      emptyList: () => new ArrayList(),
     },
     HashMap,
+    LinkedHashMap,
+    TreeMap,
+    ConcurrentHashMap,
     Map: {
       of: (...args: unknown[]) => {
         const m = new HashMap();
@@ -2541,12 +3279,31 @@ function createJavaStdLib(
       },
     },
     HashSet,
+    LinkedHashSet,
+    TreeSet,
     Set: {
       of: (...args: unknown[]) => {
         const s = new HashSet();
         args.forEach((a) => s.add(a));
         return s;
       },
+    },
+    Thread: JavaThread,
+    AtomicInteger,
+    AtomicLong,
+    AtomicBoolean,
+    ReentrantLock,
+    CountDownLatch,
+    CompletableFuture: JavaCompletableFuture,
+    Executors: {
+      newFixedThreadPool: (n: number) => createExecutorService(n),
+      newSingleThreadExecutor: () => createExecutorService(1),
+      newCachedThreadPool: () => createExecutorService(4),
+    },
+    TimeUnit: {
+      MILLISECONDS: 'MILLISECONDS',
+      SECONDS: 'SECONDS',
+      MINUTES: 'MINUTES',
     },
     Optional: JavaOptional,
     JavaStream,
@@ -2714,9 +3471,13 @@ function createJavaStdLib(
       if (typeName === 'Integer' || typeName === 'Long') return typeof val === 'number' && Number.isInteger(val);
       if (typeName === 'Double' || typeName === 'Float' || typeName === 'Number') return typeof val === 'number';
       if (typeName === 'Boolean') return typeof val === 'boolean';
-      if (typeName === 'List' || typeName === 'ArrayList') return Array.isArray(val);
-      if (typeName === 'Map' || typeName === 'HashMap') return val instanceof HashMap;
-      if (typeName === 'Set' || typeName === 'HashSet') return val instanceof HashSet;
+      if (typeName === 'List' || typeName === 'ArrayList' || typeName === 'LinkedList') return Array.isArray(val);
+      if (typeName === 'Queue' || typeName === 'Deque' || typeName === 'ArrayDeque') return val instanceof ArrayDeque || val instanceof LinkedList;
+      if (typeName === 'PriorityQueue') return val instanceof PriorityQueue;
+      if (typeName === 'Map' || typeName === 'HashMap' || typeName === 'LinkedHashMap' || typeName === 'TreeMap' || typeName === 'ConcurrentHashMap') return val instanceof HashMap;
+      if (typeName === 'Set' || typeName === 'HashSet' || typeName === 'LinkedHashSet' || typeName === 'TreeSet') return val instanceof HashSet;
+      if (typeName === 'Thread') return val instanceof JavaThread;
+      if (typeName === 'AtomicInteger' || typeName === 'AtomicLong') return val instanceof AtomicInteger;
       if (typeof ctor === 'function') return val instanceof (ctor as new (...a: unknown[]) => unknown);
       return false;
     },
@@ -2767,6 +3528,8 @@ function createJavaStdLib(
     },
     ArithmeticException: Error,
     NullPointerException: Error,
+    InterruptedException: Error,
+    ExecutionException: Error,
     GeminiClient: {
       generate: (systemInstruction: string, prompt: string) =>
         `__JAVALAB_AI_REQ__${JSON.stringify({
@@ -2810,7 +3573,9 @@ export function runStandaloneJava(
   const classes = parseJavaClasses(files);
   const javaSources = files.filter((f) => f.language === 'java').map((f) => f.content);
   const mainClass =
-    classes.find((c) => /public\s+static\s+void\s+main\s*\(/.test(c.rawSource)) || classes[0];
+    classes.find((c) => c.hasMain) ||
+    classes.find((c) => c.name === 'Main') ||
+    classes[0];
 
   if (!mainClass) {
     return {
@@ -3497,171 +4262,1619 @@ export function invokeSpringBootEndpoint(
   }
 }
 
+interface SqlColumnSchema {
+  name: string;
+  type: string;
+  nullable: boolean;
+  key: string;
+  autoIncrement: boolean;
+}
+
+const sqlSchemaMap = new WeakMap<
+  Record<string, Record<string, unknown>[]>,
+  Record<string, SqlColumnSchema[]>
+>();
+
+const workspaceSqlStores = new Map<string, Record<string, Record<string, unknown>[]>>();
+
+function getSqlSchemaStore(
+  sqlTables: Record<string, Record<string, unknown>[]>
+): Record<string, SqlColumnSchema[]> {
+  let schemas = sqlSchemaMap.get(sqlTables);
+  if (!schemas) {
+    schemas = {};
+    sqlSchemaMap.set(sqlTables, schemas);
+  }
+  return schemas;
+}
+
+export function createDefaultSqlTables(): Record<string, Record<string, unknown>[]> {
+  const tables: Record<string, Record<string, unknown>[]> = {
+    students: [
+      { id: 1, name: 'Elena Rostova', email: 'elena@javalab.dev', major: 'Computer Science', gpa: 3.9 },
+      { id: 2, name: 'Marcus Chen', email: 'marcus@javalab.dev', major: 'Backend Systems', gpa: 3.7 },
+    ],
+  };
+  const schemas = getSqlSchemaStore(tables);
+  schemas.students = [
+    { name: 'id', type: 'BIGINT', nullable: false, key: 'PRI', autoIncrement: true },
+    { name: 'name', type: 'VARCHAR(120)', nullable: false, key: '', autoIncrement: false },
+    { name: 'email', type: 'VARCHAR(160)', nullable: false, key: '', autoIncrement: false },
+    { name: 'major', type: 'VARCHAR(100)', nullable: true, key: '', autoIncrement: false },
+    { name: 'gpa', type: 'DOUBLE', nullable: true, key: '', autoIncrement: false },
+  ];
+  return tables;
+}
+
+export function clearWorkspaceSqlStore(workspaceKey: string): void {
+  workspaceSqlStores.delete(workspaceKey);
+}
+
+export function getOrCreateWorkspaceSqlStore(
+  workspaceKey: string,
+  files: ProjectFile[] = []
+): Record<string, Record<string, unknown>[]> {
+  const existing = workspaceSqlStores.get(workspaceKey);
+  if (existing) return existing;
+
+  const tables = createDefaultSqlTables();
+  // Seed schema.sql / init.sql / data.sql once for interactive terminal mysql sessions
+  const seedFiles = files
+    .filter((f) => f.language === 'sql' && /^(?:schema|init|data|seed)\.sql$/i.test(f.name))
+    .sort((a, b) => a.name.localeCompare(b.name));
+  for (const sf of seedFiles) {
+    for (const stmt of splitSqlStatements(sf.content)) {
+      executeSqlCommand(tables, stmt.sql);
+    }
+  }
+  workspaceSqlStores.set(workspaceKey, tables);
+  return tables;
+}
+
+export interface ParsedSqlStatement {
+  sql: string;
+  line: number;
+}
+
+export function splitSqlStatements(sqlText: string): ParsedSqlStatement[] {
+  const out: ParsedSqlStatement[] = [];
+  let current = '';
+  let line = 1;
+  let stmtStartLine = 1;
+  let inSingle = false;
+  let inDouble = false;
+  let inBacktick = false;
+  let inLineComment = false;
+  let inBlockComment = false;
+
+  const flush = () => {
+    const cleaned = current.trim();
+    if (cleaned) {
+      out.push({ sql: cleaned, line: stmtStartLine });
+    }
+    current = '';
+  };
+
+  for (let i = 0; i < sqlText.length; i++) {
+    const ch = sqlText[i];
+    const next = sqlText[i + 1] ?? '';
+
+    if (ch === '\n') {
+      line++;
+      if (inLineComment) {
+        inLineComment = false;
+        current += ' ';
+        continue;
+      }
+      if (!inBlockComment) {
+        current += inSingle || inDouble || inBacktick ? ch : ' ';
+      }
+      continue;
+    }
+
+    if (inLineComment) continue;
+
+    if (inBlockComment) {
+      if (ch === '*' && next === '/') {
+        inBlockComment = false;
+        i++;
+      }
+      continue;
+    }
+
+    if (inSingle) {
+      current += ch;
+      if (ch === '\\' && next) {
+        current += next;
+        i++;
+      } else if (ch === "'" && next === "'") {
+        current += next;
+        i++;
+      } else if (ch === "'") {
+        inSingle = false;
+      }
+      continue;
+    }
+
+    if (inDouble) {
+      current += ch;
+      if (ch === '\\' && next) {
+        current += next;
+        i++;
+      } else if (ch === '"' && next === '"') {
+        current += next;
+        i++;
+      } else if (ch === '"') {
+        inDouble = false;
+      }
+      continue;
+    }
+
+    if (inBacktick) {
+      current += ch;
+      if (ch === '`') inBacktick = false;
+      continue;
+    }
+
+    // Check comments outside quotes
+    if ((ch === '-' && next === '-') || ch === '#') {
+      inLineComment = true;
+      if (ch === '-') i++;
+      continue;
+    }
+    if (ch === '/' && next === '*') {
+      inBlockComment = true;
+      i++;
+      continue;
+    }
+
+    if (!current.trim() && !/\s/.test(ch) && ch !== ';') {
+      stmtStartLine = line;
+    }
+
+    if (ch === "'") {
+      inSingle = true;
+      current += ch;
+    } else if (ch === '"') {
+      inDouble = true;
+      current += ch;
+    } else if (ch === '`') {
+      inBacktick = true;
+      current += ch;
+    } else if (ch === ';') {
+      flush();
+      stmtStartLine = line;
+    } else {
+      current += /\s/.test(ch) ? ' ' : ch;
+    }
+  }
+
+  flush();
+  return out;
+}
+
+function normalizeSqlWhitespace(sql: string): string {
+  let out = '';
+  let inSingle = false;
+  let inDouble = false;
+  let inBacktick = false;
+  let prevSpace = false;
+
+  for (let i = 0; i < sql.length; i++) {
+    const ch = sql[i];
+    const next = sql[i + 1] ?? '';
+    if (inSingle) {
+      out += ch;
+      if (ch === '\\' && next) {
+        out += next;
+        i++;
+      } else if (ch === "'") {
+        if (next === "'") {
+          out += next;
+          i++;
+        } else {
+          inSingle = false;
+        }
+      }
+      prevSpace = false;
+    } else if (inDouble) {
+      out += ch;
+      if (ch === '\\' && next) {
+        out += next;
+        i++;
+      } else if (ch === '"') {
+        if (next === '"') {
+          out += next;
+          i++;
+        } else {
+          inDouble = false;
+        }
+      }
+      prevSpace = false;
+    } else if (inBacktick) {
+      out += ch;
+      if (ch === '`') inBacktick = false;
+      prevSpace = false;
+    } else {
+      if (ch === "'") {
+        inSingle = true;
+        out += ch;
+        prevSpace = false;
+      } else if (ch === '"') {
+        inDouble = true;
+        out += ch;
+        prevSpace = false;
+      } else if (ch === '`') {
+        inBacktick = true;
+        out += ch;
+        prevSpace = false;
+      } else if (/\s/.test(ch)) {
+        if (!prevSpace && out.length > 0) {
+          out += ' ';
+          prevSpace = true;
+        }
+      } else {
+        out += ch;
+        prevSpace = false;
+      }
+    }
+  }
+  return out.trim();
+}
+
+function stripIdentTicks(ident: string): string {
+  return ident.trim().replace(/^`|`$/g, '');
+}
+
+function unquoteSqlLiteral(raw: string): { value: unknown; hasBacktickError?: boolean } {
+  const s = raw.trim();
+  if (/^`.*`$/.test(s)) {
+    return { value: s, hasBacktickError: true };
+  }
+  if (/^NULL$/i.test(s)) return { value: null };
+  if (/^TRUE$/i.test(s)) return { value: true };
+  if (/^FALSE$/i.test(s)) return { value: false };
+  if (/^(?:NOW\(\)|CURRENT_TIMESTAMP(?:\(\))?)$/i.test(s)) {
+    return { value: new Date().toISOString().slice(0, 19).replace('T', ' ') };
+  }
+  if (/^(?:CURRENT_DATE(?:\(\))?)$/i.test(s)) {
+    return { value: new Date().toISOString().slice(0, 10) };
+  }
+  if (s.startsWith("'") && s.endsWith("'") && s.length >= 2) {
+    return { value: s.slice(1, -1).replace(/''/g, "'").replace(/\\'/g, "'") };
+  }
+  if (s.startsWith('"') && s.endsWith('"') && s.length >= 2) {
+    return { value: s.slice(1, -1).replace(/""/g, '"').replace(/\\"/g, '"') };
+  }
+  if (/^-?\d+(?:\.\d+)?$/.test(s)) {
+    return { value: Number(s) };
+  }
+  return { value: s };
+}
+
+function splitTupleValues(valuesClause: string): string[][] {
+  const tuples: string[][] = [];
+  let i = 0;
+  while (i < valuesClause.length) {
+    while (i < valuesClause.length && /[\s,]/.test(valuesClause[i])) i++;
+    if (i >= valuesClause.length) break;
+    if (valuesClause[i] !== '(') {
+      throw new Error(`Expected '(' near '${valuesClause.slice(i, i + 20)}'`);
+    }
+    i++; // skip '('
+    let depth = 1;
+    let inSingle = false;
+    let inDouble = false;
+    let inBacktick = false;
+    let current = '';
+    const items: string[] = [];
+
+    while (i < valuesClause.length && depth > 0) {
+      const ch = valuesClause[i];
+      const next = valuesClause[i + 1] ?? '';
+      if (inSingle) {
+        current += ch;
+        if (ch === '\\' && next) {
+          current += next;
+          i++;
+        } else if (ch === "'" && next === "'") {
+          current += next;
+          i++;
+        } else if (ch === "'") {
+          inSingle = false;
+        }
+      } else if (inDouble) {
+        current += ch;
+        if (ch === '\\' && next) {
+          current += next;
+          i++;
+        } else if (ch === '"' && next === '"') {
+          current += next;
+          i++;
+        } else if (ch === '"') {
+          inDouble = false;
+        }
+      } else if (inBacktick) {
+        current += ch;
+        if (ch === '`') inBacktick = false;
+      } else {
+        if (ch === "'") {
+          inSingle = true;
+          current += ch;
+        } else if (ch === '"') {
+          inDouble = true;
+          current += ch;
+        } else if (ch === '`') {
+          inBacktick = true;
+          current += ch;
+        } else if (ch === '(') {
+          depth++;
+          current += ch;
+        } else if (ch === ')') {
+          depth--;
+          if (depth === 0) {
+            items.push(current.trim());
+            current = '';
+            i++;
+            break;
+          }
+          current += ch;
+        } else if (ch === ',' && depth === 1) {
+          items.push(current.trim());
+          current = '';
+        } else {
+          current += ch;
+        }
+      }
+      i++;
+    }
+    if (depth !== 0) {
+      throw new Error('Unclosed parenthesis in VALUES (...)');
+    }
+    tuples.push(items);
+  }
+  return tuples;
+}
+
+function getRowField(row: Record<string, unknown>, colRef: string): unknown {
+  const clean = stripIdentTicks(colRef);
+  if (clean in row) return row[clean];
+  const lower = clean.toLowerCase();
+  for (const k of Object.keys(row)) {
+    if (k.toLowerCase() === lower) return row[k];
+  }
+  if (clean.includes('.')) {
+    const dot = clean.indexOf('.');
+    const bare = stripIdentTicks(clean.slice(dot + 1));
+    if (bare in row) return row[bare];
+    const bareLower = bare.toLowerCase();
+    for (const k of Object.keys(row)) {
+      if (k.toLowerCase() === bareLower || k.toLowerCase().endsWith(`.${bareLower}`)) {
+        return row[k];
+      }
+    }
+  } else {
+    for (const k of Object.keys(row)) {
+      if (k.toLowerCase().endsWith(`.${lower}`)) {
+        return row[k];
+      }
+    }
+  }
+  return undefined;
+}
+
+type SqlTok =
+  | { kind: 'op'; val: string }
+  | { kind: 'paren'; val: '(' | ')' }
+  | { kind: 'comma' }
+  | { kind: 'str'; val: string }
+  | { kind: 'num'; val: number }
+  | { kind: 'kw'; val: string }
+  | { kind: 'ident'; val: string };
+
+function tokenizeSqlExpr(expr: string): SqlTok[] {
+  const tokens: SqlTok[] = [];
+  let i = 0;
+  const KEYWORDS = new Set([
+    'AND',
+    'OR',
+    'NOT',
+    'IS',
+    'NULL',
+    'LIKE',
+    'IN',
+    'BETWEEN',
+    'TRUE',
+    'FALSE',
+  ]);
+  while (i < expr.length) {
+    const ch = expr[i];
+    if (/\s/.test(ch)) {
+      i++;
+      continue;
+    }
+    if (ch === '(' || ch === ')') {
+      tokens.push({ kind: 'paren', val: ch });
+      i++;
+      continue;
+    }
+    if (ch === ',') {
+      tokens.push({ kind: 'comma' });
+      i++;
+      continue;
+    }
+    if (ch === "'" || ch === '"') {
+      const q = ch;
+      let val = '';
+      i++;
+      while (i < expr.length) {
+        if (expr[i] === '\\' && i + 1 < expr.length) {
+          val += expr[i + 1];
+          i += 2;
+        } else if (expr[i] === q && expr[i + 1] === q) {
+          val += q;
+          i += 2;
+        } else if (expr[i] === q) {
+          i++;
+          break;
+        } else {
+          val += expr[i++];
+        }
+      }
+      tokens.push({ kind: 'str', val });
+      continue;
+    }
+    if (ch === '`') {
+      let val = '';
+      i++;
+      while (i < expr.length && expr[i] !== '`') {
+        val += expr[i++];
+      }
+      if (expr[i] === '`') i++;
+      tokens.push({ kind: 'ident', val });
+      continue;
+    }
+    const two = expr.slice(i, i + 2);
+    if (two === '!=' || two === '<>' || two === '>=' || two === '<=') {
+      tokens.push({ kind: 'op', val: two });
+      i += 2;
+      continue;
+    }
+    if (ch === '=' || ch === '>' || ch === '<' || ch === '+' || ch === '-' || ch === '*' || ch === '/') {
+      // Negative numeric literal
+      const prevTok = tokens[tokens.length - 1];
+      if (
+        ch === '-' &&
+        /\d/.test(expr[i + 1] ?? '') &&
+        (!prevTok ||
+          prevTok.kind === 'op' ||
+          prevTok.kind === 'comma' ||
+          (prevTok.kind === 'paren' && prevTok.val === '(') ||
+          prevTok.kind === 'kw')
+      ) {
+        let numStr = '-';
+        i++;
+        while (i < expr.length && /[\d.]/.test(expr[i])) numStr += expr[i++];
+        tokens.push({ kind: 'num', val: Number(numStr) });
+        continue;
+      }
+      tokens.push({ kind: 'op', val: ch });
+      i++;
+      continue;
+    }
+    if (/\d/.test(ch)) {
+      let numStr = '';
+      while (i < expr.length && /[\d.]/.test(expr[i])) numStr += expr[i++];
+      tokens.push({ kind: 'num', val: Number(numStr) });
+      continue;
+    }
+    if (/[a-zA-Z_]/.test(ch)) {
+      let word = '';
+      while (i < expr.length && /[a-zA-Z0-9_.*`]/.test(expr[i])) {
+        word += expr[i++];
+      }
+      const cleanWord = word.replace(/`/g, '');
+      const upper = cleanWord.toUpperCase();
+      if (KEYWORDS.has(upper)) {
+        tokens.push({ kind: 'kw', val: upper });
+      } else {
+        tokens.push({ kind: 'ident', val: cleanWord });
+      }
+      continue;
+    }
+    throw new Error(`Unexpected token '${ch}' in SQL expression`);
+  }
+  return tokens;
+}
+
+function evaluateWhereClause(whereExpr: string, row: Record<string, unknown>): boolean {
+  const tokens = tokenizeSqlExpr(whereExpr);
+  let pos = 0;
+
+  const peek = () => tokens[pos];
+  const consume = () => tokens[pos++];
+  const matchKw = (kw: string) => {
+    const t = peek();
+    if (t?.kind === 'kw' && t.val === kw) {
+      pos++;
+      return true;
+    }
+    return false;
+  };
+
+  const resolveOperand = (tok: SqlTok | undefined): unknown => {
+    if (!tok) return undefined;
+    if (tok.kind === 'str' || tok.kind === 'num') return tok.val;
+    if (tok.kind === 'kw') {
+      if (tok.val === 'NULL') return null;
+      if (tok.val === 'TRUE') return true;
+      if (tok.val === 'FALSE') return false;
+    }
+    if (tok.kind === 'ident') {
+      return getRowField(row, tok.val);
+    }
+    return undefined;
+  };
+
+  const parseValueExpr = (): unknown => {
+    const left = resolveOperand(consume());
+    const next = peek();
+    if (next?.kind === 'op' && (next.val === '+' || next.val === '-' || next.val === '*' || next.val === '/')) {
+      consume();
+      const op = next.val;
+      const right = resolveOperand(consume());
+      const a = Number(left);
+      const b = Number(right);
+      if (op === '+') return a + b;
+      if (op === '-') return a - b;
+      if (op === '*') return a * b;
+      return b !== 0 ? a / b : null;
+    }
+    return left;
+  };
+
+  const compareVals = (a: unknown, b: unknown, op: string): boolean => {
+    if (a === null || a === undefined || b === null || b === undefined) {
+      return false;
+    }
+    const na = Number(a);
+    const nb = Number(b);
+    const bothNumeric =
+      (typeof a === 'number' || (typeof a === 'string' && a.trim() !== '' && !Number.isNaN(na))) &&
+      (typeof b === 'number' || (typeof b === 'string' && b.trim() !== '' && !Number.isNaN(nb)));
+    if (op === '=') {
+      return bothNumeric ? na === nb : String(a).toLowerCase() === String(b).toLowerCase();
+    }
+    if (op === '!=' || op === '<>') {
+      return bothNumeric ? na !== nb : String(a).toLowerCase() !== String(b).toLowerCase();
+    }
+    if (bothNumeric) {
+      if (op === '>') return na > nb;
+      if (op === '<') return na < nb;
+      if (op === '>=') return na >= nb;
+      if (op === '<=') return na <= nb;
+    }
+    const sa = String(a);
+    const sb = String(b);
+    if (op === '>') return sa > sb;
+    if (op === '<') return sa < sb;
+    if (op === '>=') return sa >= sb;
+    if (op === '<=') return sa <= sb;
+    return false;
+  };
+
+  const likeMatch = (val: unknown, patternRaw: unknown): boolean => {
+    if (val === null || val === undefined || patternRaw === null || patternRaw === undefined) return false;
+    const escaped = String(patternRaw)
+      .replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+      .replace(/%/g, '.*')
+      .replace(/_/g, '.');
+    return new RegExp(`^${escaped}$`, 'i').test(String(val));
+  };
+
+  const parseOr = (): boolean => {
+    let left = parseAnd();
+    while (matchKw('OR')) {
+      const right = parseAnd();
+      left = left || right;
+    }
+    return left;
+  };
+
+  const parseAnd = (): boolean => {
+    let left = parseNot();
+    while (matchKw('AND')) {
+      const right = parseNot();
+      left = left && right;
+    }
+    return left;
+  };
+
+  const parseNot = (): boolean => {
+    if (matchKw('NOT')) {
+      return !parseNot();
+    }
+    return parsePrimary();
+  };
+
+  const parsePrimary = (): boolean => {
+    const t = peek();
+    if (!t) return true;
+    if (t.kind === 'paren' && t.val === '(') {
+      consume();
+      const val = parseOr();
+      const close = peek();
+      if (close?.kind === 'paren' && close.val === ')') consume();
+      return val;
+    }
+
+    const leftVal = parseValueExpr();
+
+    if (matchKw('IS')) {
+      const isNot = matchKw('NOT');
+      if (matchKw('NULL')) {
+        const isNull = leftVal === null || leftVal === undefined;
+        return isNot ? !isNull : isNull;
+      }
+      const target = parseValueExpr();
+      const eq = Boolean(leftVal) === Boolean(target);
+      return isNot ? !eq : eq;
+    }
+
+    const negated = matchKw('NOT');
+    if (matchKw('LIKE')) {
+      const pat = parseValueExpr();
+      const res = likeMatch(leftVal, pat);
+      return negated ? !res : res;
+    }
+    if (matchKw('IN')) {
+      const open = peek();
+      if (open?.kind === 'paren' && open.val === '(') consume();
+      const list: unknown[] = [];
+      while (pos < tokens.length) {
+        const next = peek();
+        if (next?.kind === 'paren' && next.val === ')') {
+          consume();
+          break;
+        }
+        if (next?.kind === 'comma') {
+          consume();
+          continue;
+        }
+        list.push(parseValueExpr());
+      }
+      const matched = list.some((item) => compareVals(leftVal, item, '='));
+      return negated ? !matched : matched;
+    }
+    if (matchKw('BETWEEN')) {
+      const lo = parseValueExpr();
+      matchKw('AND');
+      const hi = parseValueExpr();
+      const inRange = compareVals(leftVal, lo, '>=') && compareVals(leftVal, hi, '<=');
+      return negated ? !inRange : inRange;
+    }
+
+    const opTok = peek();
+    if (opTok?.kind === 'op') {
+      consume();
+      const rightVal = parseValueExpr();
+      return compareVals(leftVal, rightVal, opTok.val);
+    }
+
+    return Boolean(leftVal);
+  };
+
+  return parseOr();
+}
+
+function findTopLevelKeyword(sql: string, keywordRegex: RegExp, startFrom = 0): { index: number; match: RegExpMatchArray } | null {
+  let inSingle = false;
+  let inDouble = false;
+  let inBacktick = false;
+  let depth = 0;
+
+  for (let i = startFrom; i < sql.length; i++) {
+    const ch = sql[i];
+    const next = sql[i + 1] ?? '';
+    if (inSingle) {
+      if (ch === '\\' && next) i++;
+      else if (ch === "'" && next === "'") i++;
+      else if (ch === "'") inSingle = false;
+    } else if (inDouble) {
+      if (ch === '\\' && next) i++;
+      else if (ch === '"' && next === '"') i++;
+      else if (ch === '"') inDouble = false;
+    } else if (inBacktick) {
+      if (ch === '`') inBacktick = false;
+    } else {
+      if (ch === "'") inSingle = true;
+      else if (ch === '"') inDouble = true;
+      else if (ch === '`') inBacktick = true;
+      else if (ch === '(') depth++;
+      else if (ch === ')') depth = Math.max(0, depth - 1);
+      else if (depth === 0) {
+        const prevCh = i === 0 ? ' ' : sql[i - 1];
+        if (!/[a-zA-Z0-9_]/.test(prevCh)) {
+          const m = sql.slice(i).match(keywordRegex);
+          if (m) return { index: i, match: m };
+        }
+      }
+    }
+  }
+  return null;
+}
+
+function evaluateScalarSelectExpr(expr: string, row: Record<string, unknown>): unknown {
+  const clean = expr.trim();
+  const strLit = clean.match(/^(['"])([\s\S]*)\1$/);
+  if (strLit) return strLit[2];
+  if (/^-?\d+(?:\.\d+)?$/.test(clean)) return Number(clean);
+
+  const upperFn = clean.match(/^UPPER\s*\((.+)\)$/i);
+  if (upperFn) return String(evaluateScalarSelectExpr(upperFn[1], row) ?? '').toUpperCase();
+
+  const lowerFn = clean.match(/^LOWER\s*\((.+)\)$/i);
+  if (lowerFn) return String(evaluateScalarSelectExpr(lowerFn[1], row) ?? '').toLowerCase();
+
+  const lenFn = clean.match(/^(?:LENGTH|CHAR_LENGTH)\s*\((.+)\)$/i);
+  if (lenFn) return String(evaluateScalarSelectExpr(lenFn[1], row) ?? '').length;
+
+  const roundFn = clean.match(/^ROUND\s*\((.+)\)$/i);
+  if (roundFn) {
+    const args = splitTopLevelCommas(roundFn[1]);
+    const val = Number(evaluateScalarSelectExpr(args[0], row));
+    const dec = args[1] ? Number(evaluateScalarSelectExpr(args[1], row)) : 0;
+    const factor = Math.pow(10, dec);
+    return Math.round(val * factor) / factor;
+  }
+
+  const concatFn = clean.match(/^CONCAT\s*\((.+)\)$/i);
+  if (concatFn) {
+    return splitTopLevelCommas(concatFn[1])
+      .map((a) => String(evaluateScalarSelectExpr(a, row) ?? ''))
+      .join('');
+  }
+
+  return getRowField(row, clean);
+}
+
+function computeAggregateValue(fnName: string, argExpr: string, groupRows: Record<string, unknown>[]): unknown {
+  const fn = fnName.toUpperCase();
+  if (fn === 'COUNT') {
+    const arg = argExpr.trim();
+    if (arg === '*') return groupRows.length;
+    const distinctMatch = arg.match(/^DISTINCT\s+(.+)$/i);
+    if (distinctMatch) {
+      const seen = new Set(
+        groupRows
+          .map((r) => evaluateScalarSelectExpr(distinctMatch[1], r))
+          .filter((v) => v !== null && v !== undefined)
+      );
+      return seen.size;
+    }
+    return groupRows.filter((r) => {
+      const v = evaluateScalarSelectExpr(arg, r);
+      return v !== null && v !== undefined;
+    }).length;
+  }
+
+  const nums = groupRows
+    .map((r) => evaluateScalarSelectExpr(argExpr, r))
+    .filter((v) => v !== null && v !== undefined && !Number.isNaN(Number(v)))
+    .map(Number);
+
+  if (nums.length === 0) return null;
+  if (fn === 'SUM') return Math.round(nums.reduce((a, b) => a + b, 0) * 10000) / 10000;
+  if (fn === 'AVG') return Math.round((nums.reduce((a, b) => a + b, 0) / nums.length) * 10000) / 10000;
+  if (fn === 'MIN') return Math.min(...nums);
+  if (fn === 'MAX') return Math.max(...nums);
+  return null;
+}
+
+export function formatMySqlTable(rows: Record<string, unknown>[]): string {
+  if (!rows || rows.length === 0) return 'Empty set (0.00 sec)';
+  const cols: string[] = [];
+  for (const r of rows) {
+    for (const k of Object.keys(r)) {
+      if (!cols.includes(k)) cols.push(k);
+    }
+  }
+  if (cols.length === 0) return 'Empty set (0.00 sec)';
+
+  const widths = cols.map((c) => {
+    let maxW = c.length;
+    for (const r of rows) {
+      const valStr = r[c] === null || r[c] === undefined ? 'NULL' : String(r[c]);
+      if (valStr.length > maxW) maxW = valStr.length;
+    }
+    return Math.min(maxW, 42);
+  });
+
+  const border = `+${widths.map((w) => '-'.repeat(w + 2)).join('+')}+`;
+  const pad = (text: string, w: number) => {
+    const trimmed = text.length > w ? text.slice(0, Math.max(1, w - 1)) + '…' : text;
+    return trimmed + ' '.repeat(Math.max(0, w - trimmed.length));
+  };
+  const header = `| ${cols.map((c, idx) => pad(c, widths[idx])).join(' | ')} |`;
+  const body = rows.map(
+    (r) =>
+      `| ${cols
+        .map((c, idx) => {
+          const valStr = r[c] === null || r[c] === undefined ? 'NULL' : String(r[c]);
+          return pad(valStr, widths[idx]);
+        })
+        .join(' | ')} |`
+  );
+  return [border, header, border, ...body, border].join('\n');
+}
+
 export function executeSqlCommand(
   sqlTables: Record<string, Record<string, unknown>[]>,
   sqlRaw: string
 ): { success: boolean; rows?: Record<string, unknown>[]; message: string } {
-  const sql = sqlRaw.trim().replace(/;$/, '');
+  const sql = normalizeSqlWhitespace(sqlRaw.replace(/;\s*$/, ''));
   if (!sql) return { success: false, message: 'Empty SQL query.' };
 
-  if (/^SHOW\s+TABLES$/i.test(sql)) {
-    const tables = Object.keys(sqlTables).map((t) => ({ table_name: t, row_count: sqlTables[t].length }));
-    return { success: true, rows: tables, message: `${tables.length} table(s) found.` };
+  const schemas = getSqlSchemaStore(sqlTables);
+
+  // SHOW DATABASES
+  if (/^SHOW\s+DATABASES$/i.test(sql)) {
+    const rows = [{ Database: 'javalab_db' }];
+    return { success: true, rows, message: '1 row in set (0.00 sec)' };
   }
 
-  const descMatch = sql.match(/^(?:DESC|DESCRIBE)\s+([a-zA-Z_]\w*)$/i);
+  // CREATE DATABASE / USE
+  if (/^CREATE\s+DATABASE\s+(?:IF\s+NOT\s+EXISTS\s+)?`?[a-zA-Z_]\w*`?$/i.test(sql)) {
+    return { success: true, message: 'Query OK, 1 row affected (0.00 sec)' };
+  }
+  if (/^USE\s+`?[a-zA-Z_]\w*`?$/i.test(sql)) {
+    return { success: true, message: 'Database changed' };
+  }
+
+  // SHOW TABLES
+  if (/^SHOW\s+TABLES$/i.test(sql)) {
+    const tables = Object.keys(sqlTables).map((t) => ({
+      table_name: t,
+      row_count: sqlTables[t].length,
+    }));
+    return { success: true, rows: tables, message: `${tables.length} row(s) in set (0.00 sec)` };
+  }
+
+  // DESC / DESCRIBE / SHOW COLUMNS FROM
+  const descMatch = sql.match(/^(?:DESC|DESCRIBE|SHOW\s+(?:FULL\s+)?COLUMNS\s+FROM)\s+(`?[a-zA-Z_]\w*`?)$/i);
   if (descMatch) {
-    const tbl = descMatch[1].toLowerCase();
+    const tbl = stripIdentTicks(descMatch[1]).toLowerCase();
     const table = sqlTables[tbl];
-    if (!table) return { success: false, message: `ERROR 1146 (42S02): Table '${tbl}' doesn't exist` };
+    if (!table) {
+      return { success: false, message: `ERROR 1146 (42S02): Table 'javalab_db.${tbl}' doesn't exist` };
+    }
+    const recordedSchema = schemas[tbl];
+    if (recordedSchema && recordedSchema.length > 0) {
+      const fields = recordedSchema.map((c) => ({
+        Field: c.name,
+        Type: c.type,
+        Null: c.nullable ? 'YES' : 'NO',
+        Key: c.key,
+        Extra: c.autoIncrement ? 'auto_increment' : '',
+      }));
+      return { success: true, rows: fields, message: `${fields.length} row(s) in set (0.00 sec)` };
+    }
     const sample = table[0] || {};
     const fields = Object.keys(sample).map((k) => ({
       Field: k,
       Type: typeof sample[k] === 'number' ? 'DOUBLE / BIGINT' : 'VARCHAR(255)',
+      Null: 'YES',
+      Key: k === 'id' ? 'PRI' : '',
+      Extra: '',
     }));
-    return { success: true, rows: fields, message: `${fields.length} column(s) in '${tbl}'.` };
+    return { success: true, rows: fields, message: `${fields.length} row(s) in set (0.00 sec)` };
   }
 
-  const createMatch = sql.match(/^CREATE\s+TABLE\s+(?:IF\s+NOT\s+EXISTS\s+)?([a-zA-Z_]\w*)/i);
-  if (createMatch) {
-    const tbl = createMatch[1].toLowerCase();
-    if (!sqlTables[tbl]) sqlTables[tbl] = [];
-    return { success: true, message: `Query OK, table '${tbl}' ready.` };
+  // DROP TABLE
+  const dropMatch = sql.match(/^DROP\s+TABLE\s+(IF\s+EXISTS\s+)?(`?[a-zA-Z_]\w*`?)$/i);
+  if (dropMatch) {
+    const ifExists = Boolean(dropMatch[1]);
+    const tbl = stripIdentTicks(dropMatch[2]).toLowerCase();
+    if (!sqlTables[tbl]) {
+      if (ifExists) return { success: true, message: `Query OK, 0 rows affected` };
+      return { success: false, message: `ERROR 1051 (42S02): Unknown table '${tbl}'` };
+    }
+    delete sqlTables[tbl];
+    delete schemas[tbl];
+    return { success: true, message: `Query OK, 0 rows affected (table '${tbl}' dropped)` };
   }
 
-  const selectMatch = sql.match(
-    /^SELECT\s+(.+?)\s+FROM\s+([a-zA-Z_]\w*)(?:\s+WHERE\s+([a-zA-Z_]\w*)\s*(=|!=|<>|>=|<=|>|<|LIKE)\s*['"]?([^'"]+?)['"]?)?(?:\s+ORDER\s+BY\s+([a-zA-Z_]\w*)(?:\s+(ASC|DESC))?)?(?:\s+LIMIT\s+(\d+))?$/i
+  // TRUNCATE TABLE
+  const truncMatch = sql.match(/^TRUNCATE\s+(?:TABLE\s+)?(`?[a-zA-Z_]\w*`?)$/i);
+  if (truncMatch) {
+    const tbl = stripIdentTicks(truncMatch[1]).toLowerCase();
+    if (!sqlTables[tbl]) {
+      return { success: false, message: `ERROR 1146 (42S02): Table '${tbl}' doesn't exist` };
+    }
+    const count = sqlTables[tbl].length;
+    sqlTables[tbl] = [];
+    return { success: true, message: `Query OK, ${count} row(s) affected (truncated '${tbl}')` };
+  }
+
+  // ALTER TABLE ADD / DROP COLUMN
+  const alterAddMatch = sql.match(
+    /^ALTER\s+TABLE\s+(`?[a-zA-Z_]\w*`?)\s+ADD\s+(?:COLUMN\s+)?(`?[a-zA-Z_]\w*`?)\s+([a-zA-Z]+(?:\([^)]*\))?.*)$/i
   );
-  if (selectMatch) {
-    const colsRaw = selectMatch[1].trim();
-    const tbl = selectMatch[2].toLowerCase();
-    const whereCol = selectMatch[3];
-    const whereOp = (selectMatch[4] || '=').toUpperCase();
-    const whereVal = selectMatch[5];
-    const orderCol = selectMatch[6];
-    const orderDir = (selectMatch[7] || 'ASC').toUpperCase();
-    const limitN = selectMatch[8] ? Number(selectMatch[8]) : null;
-    const table = sqlTables[tbl];
-    if (!table) return { success: false, message: `ERROR 1146 (42S02): Table '${tbl}' doesn't exist` };
+  if (alterAddMatch) {
+    const tbl = stripIdentTicks(alterAddMatch[1]).toLowerCase();
+    const col = stripIdentTicks(alterAddMatch[2]);
+    const typeRaw = alterAddMatch[3].trim();
+    if (!sqlTables[tbl]) {
+      return { success: false, message: `ERROR 1146 (42S02): Table '${tbl}' doesn't exist` };
+    }
+    const colType = (typeRaw.match(/^([a-zA-Z]+(?:\([^)]*\))?)/)?.[1] || 'VARCHAR(255)').toUpperCase();
+    const list = schemas[tbl] ?? [];
+    if (!list.some((c) => c.name.toLowerCase() === col.toLowerCase())) {
+      list.push({
+        name: col,
+        type: colType,
+        nullable: !/\bNOT\s+NULL\b/i.test(typeRaw),
+        key: '',
+        autoIncrement: false,
+      });
+      schemas[tbl] = list;
+    }
+    for (const r of sqlTables[tbl]) {
+      if (!(col in r)) r[col] = null;
+    }
+    return { success: true, message: `Query OK, column '${col}' added to '${tbl}'.` };
+  }
 
-    let rows = [...table];
-    if (whereCol) {
-      rows = rows.filter((r) => {
-        const cell = r[whereCol];
-        if (whereOp === '=') return String(cell) === String(whereVal);
-        if (whereOp === '!=' || whereOp === '<>') return String(cell) !== String(whereVal);
-        if (whereOp === 'LIKE') {
-          const pattern = String(whereVal).replace(/%/g, '.*');
-          return new RegExp(`^${pattern}$`, 'i').test(String(cell ?? ''));
+  const alterDropMatch = sql.match(
+    /^ALTER\s+TABLE\s+(`?[a-zA-Z_]\w*`?)\s+DROP\s+(?:COLUMN\s+)?(`?[a-zA-Z_]\w*`?)$/i
+  );
+  if (alterDropMatch) {
+    const tbl = stripIdentTicks(alterDropMatch[1]).toLowerCase();
+    const col = stripIdentTicks(alterDropMatch[2]);
+    if (!sqlTables[tbl]) {
+      return { success: false, message: `ERROR 1146 (42S02): Table '${tbl}' doesn't exist` };
+    }
+    if (schemas[tbl]) {
+      schemas[tbl] = schemas[tbl].filter((c) => c.name.toLowerCase() !== col.toLowerCase());
+    }
+    for (const r of sqlTables[tbl]) {
+      delete r[col];
+    }
+    return { success: true, message: `Query OK, column '${col}' dropped from '${tbl}'.` };
+  }
+
+  // CREATE TABLE
+  const createMatch = sql.match(
+    /^CREATE\s+TABLE\s+(IF\s+NOT\s+EXISTS\s+)?(`?[a-zA-Z_]\w*`?)\s*(?:\(([\s\S]*)\))?$/i
+  );
+  if (createMatch) {
+    const ifNotExists = Boolean(createMatch[1]);
+    const tbl = stripIdentTicks(createMatch[2]).toLowerCase();
+    const colsBody = createMatch[3] || '';
+    if (sqlTables[tbl] && !ifNotExists) {
+      return { success: false, message: `ERROR 1050 (42S01): Table '${tbl}' already exists` };
+    }
+    if (!sqlTables[tbl]) sqlTables[tbl] = [];
+    if (colsBody.trim()) {
+      const parsedCols: SqlColumnSchema[] = [];
+      for (const def of splitTopLevelCommas(colsBody)) {
+        const d = def.trim();
+        if (!d || /^(?:PRIMARY\s+KEY|FOREIGN\s+KEY|UNIQUE|KEY|INDEX|CONSTRAINT)\b/i.test(d)) {
+          const pkConstraint = d.match(/^PRIMARY\s+KEY\s*\(\s*(`?[a-zA-Z_]\w*`?)/i);
+          if (pkConstraint) {
+            const pkCol = stripIdentTicks(pkConstraint[1]).toLowerCase();
+            const found = parsedCols.find((c) => c.name.toLowerCase() === pkCol);
+            if (found) found.key = 'PRI';
+          }
+          continue;
         }
-        const a = Number(cell);
-        const b = Number(whereVal);
-        if (whereOp === '>') return a > b;
-        if (whereOp === '<') return a < b;
-        if (whereOp === '>=') return a >= b;
-        if (whereOp === '<=') return a <= b;
-        return false;
+        const m = d.match(/^(`?[a-zA-Z_]\w*`?)\s+([a-zA-Z]+(?:\s*\([^)]+\))?)([\s\S]*)$/i);
+        if (m) {
+          const colName = stripIdentTicks(m[1]);
+          const colType = m[2].replace(/\s+/g, '').toUpperCase();
+          const rest = m[3] || '';
+          const isPk = /\bPRIMARY\s+KEY\b/i.test(rest);
+          parsedCols.push({
+            name: colName,
+            type: colType,
+            nullable: !/\bNOT\s+NULL\b/i.test(rest) && !isPk,
+            key: isPk ? 'PRI' : '',
+            autoIncrement: /\bAUTO_INCREMENT\b/i.test(rest),
+          });
+        }
+      }
+      if (parsedCols.length > 0) {
+        schemas[tbl] = parsedCols;
+      }
+    }
+    return { success: true, message: `Query OK, 0 rows affected (table '${tbl}' ready)` };
+  }
+
+  // INSERT INTO
+  const insertMatch = sql.match(
+    /^INSERT\s+INTO\s+(`?[a-zA-Z_]\w*`?)(?:\s*\(([^)]+)\))?\s*VALUES\s*([\s\S]+)$/i
+  );
+  if (insertMatch) {
+    const tbl = stripIdentTicks(insertMatch[1]).toLowerCase();
+    if (!sqlTables[tbl]) {
+      return { success: false, message: `ERROR 1146 (42S02): Table 'javalab_db.${tbl}' doesn't exist` };
+    }
+    const explicitCols = insertMatch[2]
+      ? splitTopLevelCommas(insertMatch[2]).map(stripIdentTicks)
+      : null;
+
+    let tuples: string[][];
+    try {
+      tuples = splitTupleValues(insertMatch[3]);
+    } catch (e) {
+      return {
+        success: false,
+        message: `ERROR 1064 (42000): SQL syntax error in VALUES clause — ${e instanceof Error ? e.message : 'invalid tuple'}`,
+      };
+    }
+
+    if (tuples.length === 0) {
+      return { success: false, message: 'ERROR 1064 (42000): No rows provided in VALUES (...).' };
+    }
+
+    const tableSchema = schemas[tbl] || [];
+    let nextId = sqlTables[tbl].reduce((m, r) => Math.max(m, Number(r.id || 0)), 0) + 1;
+    let inserted = 0;
+
+    for (const tuple of tuples) {
+      let cols = explicitCols;
+      if (!cols) {
+        if (tableSchema.length === 0) {
+          return {
+            success: false,
+            message: `ERROR 1136: Specify column names like INSERT INTO ${tbl} (col1, col2) VALUES (...)`,
+          };
+        }
+        if (tuple.length === tableSchema.length) {
+          cols = tableSchema.map((c) => c.name);
+        } else {
+          const nonAuto = tableSchema.filter((c) => !c.autoIncrement).map((c) => c.name);
+          if (tuple.length === nonAuto.length) {
+            cols = nonAuto;
+          } else {
+            return {
+              success: false,
+              message: `ERROR 1136 (21S01): Column count doesn't match value count (${tuple.length} values provided for '${tbl}')`,
+            };
+          }
+        }
+      } else if (tuple.length !== cols.length) {
+        return {
+          success: false,
+          message: `ERROR 1136 (21S01): Column count (${cols.length}) doesn't match value count (${tuple.length})`,
+        };
+      }
+
+      const row: Record<string, unknown> = {};
+      if (tableSchema.some((c) => c.name === 'id') || !cols.includes('id')) {
+        row.id = nextId;
+      }
+
+      for (let idx = 0; idx < cols.length; idx++) {
+        const colName = cols[idx];
+        const parsed = unquoteSqlLiteral(tuple[idx]);
+        if (parsed.hasBacktickError) {
+          return {
+            success: false,
+            message: `ERROR 1064 (42000): Found backticks (${tuple[idx]}) inside VALUES(...). In MySQL, use single quotes ('text') for strings or plain numbers (3.95) — backticks are only for table/column names.`,
+          };
+        }
+        if (colName === 'id' && (parsed.value === null || parsed.value === undefined)) {
+          row.id = nextId;
+        } else {
+          row[colName] = parsed.value;
+        }
+      }
+
+      if (typeof row.id === 'number') {
+        nextId = Math.max(nextId + 1, row.id + 1);
+      } else {
+        nextId++;
+      }
+      sqlTables[tbl].push(row);
+      inserted++;
+    }
+
+    return {
+      success: true,
+      message: `Query OK, ${inserted} row(s) affected (last id=${nextId - 1}).`,
+    };
+  }
+
+  // UPDATE
+  const updateMatch = sql.match(/^UPDATE\s+(`?[a-zA-Z_]\w*`?)\s+SET\s+([\s\S]+)$/i);
+  if (updateMatch) {
+    const tbl = stripIdentTicks(updateMatch[1]).toLowerCase();
+    const table = sqlTables[tbl];
+    if (!table) {
+      return { success: false, message: `ERROR 1146 (42S02): Table 'javalab_db.${tbl}' doesn't exist` };
+    }
+    const rest = updateMatch[2];
+    const whereSplit = findTopLevelKeyword(rest, /^WHERE\b/i);
+    const setPart = whereSplit ? rest.slice(0, whereSplit.index).trim() : rest.trim();
+    const whereClause = whereSplit ? rest.slice(whereSplit.index + whereSplit.match[0].length).trim() : '';
+
+    const assignParts = splitTopLevelCommas(setPart);
+    const assignments: { col: string; rawExpr: string; literal?: unknown }[] = [];
+    for (const part of assignParts) {
+      const eq = part.indexOf('=');
+      if (eq === -1) {
+        return { success: false, message: `ERROR 1064 (42000): Invalid SET clause near '${part}'` };
+      }
+      const col = stripIdentTicks(part.slice(0, eq));
+      const rawExpr = part.slice(eq + 1).trim();
+      const lit = unquoteSqlLiteral(rawExpr);
+      if (lit.hasBacktickError) {
+        return {
+          success: false,
+          message: `ERROR 1064 (42000): Found backticks (${rawExpr}) in SET value. Use single quotes ('text') or plain numbers.`,
+        };
+      }
+      assignments.push({ col, rawExpr, literal: lit.value });
+    }
+
+    let updated = 0;
+    try {
+      for (const row of table) {
+        if (!whereClause || evaluateWhereClause(whereClause, row)) {
+          for (const a of assignments) {
+            const arithMatch = a.rawExpr.match(/^(`?[a-zA-Z_]\w*`?)\s*([+\-*/])\s*(-?\d+(?:\.\d+)?)$/);
+            if (arithMatch) {
+              const cur = Number(getRowField(row, stripIdentTicks(arithMatch[1])) ?? 0);
+              const delta = Number(arithMatch[3]);
+              row[a.col] =
+                arithMatch[2] === '+'
+                  ? cur + delta
+                  : arithMatch[2] === '-'
+                  ? cur - delta
+                  : arithMatch[2] === '*'
+                  ? cur * delta
+                  : delta !== 0
+                  ? cur / delta
+                  : cur;
+            } else {
+              row[a.col] = a.literal;
+            }
+          }
+          updated++;
+        }
+      }
+    } catch (e) {
+      return {
+        success: false,
+        message: `ERROR 1064 (42000): Invalid WHERE clause — ${e instanceof Error ? e.message : 'syntax error'}`,
+      };
+    }
+    return { success: true, message: `Query OK, ${updated} row(s) affected (${updated} changed).` };
+  }
+
+  // DELETE
+  const deleteMatch = sql.match(/^DELETE\s+FROM\s+(`?[a-zA-Z_]\w*`?)([\s\S]*)$/i);
+  if (deleteMatch) {
+    const tbl = stripIdentTicks(deleteMatch[1]).toLowerCase();
+    const table = sqlTables[tbl];
+    if (!table) {
+      return { success: false, message: `ERROR 1146 (42S02): Table 'javalab_db.${tbl}' doesn't exist` };
+    }
+    const rest = deleteMatch[2].trim();
+    if (!rest) {
+      const count = table.length;
+      sqlTables[tbl] = [];
+      return { success: true, message: `Query OK, ${count} row(s) affected (deleted).` };
+    }
+    const whereMatch = rest.match(/^WHERE\s+([\s\S]+)$/i);
+    if (!whereMatch) {
+      return { success: false, message: `ERROR 1064 (42000): Syntax error near '${rest.slice(0, 30)}'` };
+    }
+    const before = table.length;
+    try {
+      sqlTables[tbl] = table.filter((r) => !evaluateWhereClause(whereMatch[1], r));
+    } catch (e) {
+      return {
+        success: false,
+        message: `ERROR 1064 (42000): Invalid WHERE clause — ${e instanceof Error ? e.message : 'syntax error'}`,
+      };
+    }
+    return {
+      success: true,
+      message: `Query OK, ${before - sqlTables[tbl].length} row(s) affected (deleted).`,
+    };
+  }
+
+  // SELECT
+  const selectStart = sql.match(/^SELECT\s+(DISTINCT\s+)?([\s\S]+)$/i);
+  if (selectStart) {
+    const isDistinct = Boolean(selectStart[1]);
+    const body = selectStart[2];
+    const fromSplit = findTopLevelKeyword(body, /^FROM\b/i);
+
+    // SELECT without FROM (e.g. SELECT 1 + 1, SELECT DATABASE(), SELECT VERSION())
+    if (!fromSplit) {
+      const exprs = splitTopLevelCommas(body);
+      const row: Record<string, unknown> = {};
+      for (const item of exprs) {
+        const asMatch = item.match(/^([\s\S]+?)\s+AS\s+(`?[a-zA-Z_]\w*`?|'[^']+'|"[^"]+")$/i);
+        const rawExpr = asMatch ? asMatch[1].trim() : item.trim();
+        const alias = asMatch ? stripIdentTicks(asMatch[2]).replace(/^['"]|['"]$/g, '') : rawExpr;
+        if (/^DATABASE\s*\(\s*\)$/i.test(rawExpr)) row[alias] = 'javalab_db';
+        else if (/^VERSION\s*\(\s*\)$/i.test(rawExpr)) row[alias] = '8.0.36-JavaLab';
+        else row[alias] = evaluateScalarSelectExpr(rawExpr, {});
+      }
+      return { success: true, rows: [row], message: '1 row in set (0.00 sec)' };
+    }
+
+    const colsRaw = body.slice(0, fromSplit.index).trim();
+    const afterFrom = body.slice(fromSplit.index + fromSplit.match[0].length).trim();
+
+    // Locate tail clauses: WHERE, GROUP BY, HAVING, ORDER BY, LIMIT
+    const wherePos = findTopLevelKeyword(afterFrom, /^WHERE\b/i);
+    const groupPos = findTopLevelKeyword(afterFrom, /^GROUP\s+BY\b/i);
+    const havingPos = findTopLevelKeyword(afterFrom, /^HAVING\b/i);
+    const orderPos = findTopLevelKeyword(afterFrom, /^ORDER\s+BY\b/i);
+    const limitPos = findTopLevelKeyword(afterFrom, /^LIMIT\b/i);
+
+    const cutIndices = [wherePos, groupPos, havingPos, orderPos, limitPos]
+      .filter((x): x is NonNullable<typeof x> => x !== null)
+      .map((x) => x.index)
+      .sort((a, b) => a - b);
+
+    const fromEnd = cutIndices[0] ?? afterFrom.length;
+    const fromClause = afterFrom.slice(0, fromEnd).trim();
+
+    const extractClause = (posObj: NonNullable<typeof wherePos> | null) => {
+      if (!posObj) return '';
+      const start = posObj.index + posObj.match[0].length;
+      const nextCut = cutIndices.find((c) => c > posObj.index) ?? afterFrom.length;
+      return afterFrom.slice(start, nextCut).trim();
+    };
+
+    const whereClause = extractClause(wherePos);
+    const groupByClause = extractClause(groupPos);
+    const havingClause = extractClause(havingPos);
+    const orderByClause = extractClause(orderPos);
+    const limitClause = extractClause(limitPos);
+
+    // Parse FROM table + optional JOINs
+    const joinMatches = [...fromClause.matchAll(/\b((?:INNER|LEFT(?:\s+OUTER)?)\s+)?JOIN\b/gi)];
+    const basePart = (joinMatches.length > 0 ? fromClause.slice(0, joinMatches[0].index) : fromClause).trim();
+    const baseMatch = basePart.match(/^(`?[a-zA-Z_]\w*`?)(?:\s+(?:AS\s+)?(`?[a-zA-Z_]\w*`?))?$/i);
+    if (!baseMatch) {
+      return { success: false, message: `ERROR 1064 (42000): Invalid FROM clause near '${basePart}'` };
+    }
+    const baseTbl = stripIdentTicks(baseMatch[1]).toLowerCase();
+    const baseAlias = baseMatch[2] ? stripIdentTicks(baseMatch[2]) : baseTbl;
+    if (!sqlTables[baseTbl]) {
+      return { success: false, message: `ERROR 1146 (42S02): Table 'javalab_db.${baseTbl}' doesn't exist` };
+    }
+
+    const prefixRow = (r: Record<string, unknown>, alias: string): Record<string, unknown> => {
+      const copy: Record<string, unknown> = {};
+      for (const [k, v] of Object.entries(r)) {
+        copy[k] = v;
+        copy[`${alias}.${k}`] = v;
+      }
+      return copy;
+    };
+
+    let workingRows: Record<string, unknown>[] = sqlTables[baseTbl].map((r) => prefixRow(r, baseAlias));
+    const involvedSchemaCols: { alias: string; col: string }[] = [];
+    for (const c of schemas[baseTbl] || Object.keys(sqlTables[baseTbl][0] || {}).map((name) => ({ name }))) {
+      involvedSchemaCols.push({ alias: baseAlias, col: c.name });
+    }
+
+    // Apply JOINs
+    for (let j = 0; j < joinMatches.length; j++) {
+      const jm = joinMatches[j];
+      const isLeft = /LEFT/i.test(jm[0]);
+      const start = (jm.index ?? 0) + jm[0].length;
+      const end = j + 1 < joinMatches.length ? (joinMatches[j + 1].index ?? fromClause.length) : fromClause.length;
+      const joinSegment = fromClause.slice(start, end).trim();
+      const onSplit = findTopLevelKeyword(joinSegment, /^ON\b/i);
+      const tblPart = (onSplit ? joinSegment.slice(0, onSplit.index) : joinSegment).trim();
+      const onExpr = onSplit ? joinSegment.slice(onSplit.index + onSplit.match[0].length).trim() : '';
+
+      const jmTbl = tblPart.match(/^(`?[a-zA-Z_]\w*`?)(?:\s+(?:AS\s+)?(`?[a-zA-Z_]\w*`?))?$/i);
+      if (!jmTbl) {
+        return { success: false, message: `ERROR 1064 (42000): Invalid JOIN near '${tblPart}'` };
+      }
+      const joinTbl = stripIdentTicks(jmTbl[1]).toLowerCase();
+      const joinAlias = jmTbl[2] ? stripIdentTicks(jmTbl[2]) : joinTbl;
+      if (!sqlTables[joinTbl]) {
+        return { success: false, message: `ERROR 1146 (42S02): Table 'javalab_db.${joinTbl}' doesn't exist` };
+      }
+
+      const rightSchemaCols = schemas[joinTbl] || Object.keys(sqlTables[joinTbl][0] || {}).map((name) => ({ name }));
+      for (const c of rightSchemaCols) {
+        involvedSchemaCols.push({ alias: joinAlias, col: c.name });
+      }
+
+      const nextRows: Record<string, unknown>[] = [];
+      for (const leftRow of workingRows) {
+        let matchedAny = false;
+        for (const rRaw of sqlTables[joinTbl]) {
+          const combined: Record<string, unknown> = { ...leftRow };
+          for (const [k, v] of Object.entries(rRaw)) {
+            if (!(k in combined)) combined[k] = v;
+            combined[`${joinAlias}.${k}`] = v;
+          }
+          if (!onExpr || evaluateWhereClause(onExpr, combined)) {
+            nextRows.push(combined);
+            matchedAny = true;
+          }
+        }
+        if (isLeft && !matchedAny) {
+          const combined: Record<string, unknown> = { ...leftRow };
+          for (const c of rightSchemaCols) {
+            if (!(c.name in combined)) combined[c.name] = null;
+            combined[`${joinAlias}.${c.name}`] = null;
+          }
+          nextRows.push(combined);
+        }
+      }
+      workingRows = nextRows;
+    }
+
+    // Apply WHERE
+    if (whereClause) {
+      try {
+        workingRows = workingRows.filter((r) => evaluateWhereClause(whereClause, r));
+      } catch (e) {
+        return {
+          success: false,
+          message: `ERROR 1064 (42000): Invalid WHERE clause — ${e instanceof Error ? e.message : 'syntax error'}`,
+        };
+      }
+    }
+
+    const colItems = colsRaw === '*' ? [] : splitTopLevelCommas(colsRaw);
+    const aggPattern = /^(COUNT|SUM|AVG|MIN|MAX)\s*\(([\s\S]+)\)$/i;
+    const hasAggregates = colItems.some((item) => {
+      const withoutAlias = item.replace(/\s+AS\s+(?:`?[a-zA-Z_]\w*`?|'[^']+'|"[^"]+")$/i, '').trim();
+      return aggPattern.test(withoutAlias);
+    });
+
+    let resultRows: Record<string, unknown>[] = [];
+
+    if (groupByClause || hasAggregates) {
+      const groupKeys = groupByClause ? splitTopLevelCommas(groupByClause).map((g) => g.trim()) : [];
+      const groups = new Map<string, Record<string, unknown>[]>();
+      if (groupKeys.length === 0) {
+        groups.set('__all__', workingRows);
+      } else {
+        for (const r of workingRows) {
+          const keyVals = groupKeys.map((k) => String(evaluateScalarSelectExpr(k, r) ?? 'NULL'));
+          const mapKey = JSON.stringify(keyVals);
+          const arr = groups.get(mapKey) ?? [];
+          arr.push(r);
+          groups.set(mapKey, arr);
+        }
+      }
+
+      for (const groupRows of groups.values()) {
+        if (groupRows.length === 0 && groupKeys.length > 0) continue;
+        const outRow: Record<string, unknown> = {};
+        const sampleRow = groupRows[0] ?? {};
+        for (const item of colItems) {
+          const asMatch = item.match(/^([\s\S]+?)\s+AS\s+(`?[a-zA-Z_]\w*`?|'[^']+'|"[^"]+")$/i);
+          const rawExpr = asMatch ? asMatch[1].trim() : item.trim();
+          const label = asMatch
+            ? stripIdentTicks(asMatch[2]).replace(/^['"]|['"]$/g, '')
+            : rawExpr === 'COUNT(*)' || /^COUNT\(\s*\*\s*\)$/i.test(rawExpr)
+            ? 'count'
+            : rawExpr;
+          const aggM = rawExpr.match(aggPattern);
+          if (aggM) {
+            outRow[label] = computeAggregateValue(aggM[1], aggM[2], groupRows);
+          } else {
+            outRow[label] = evaluateScalarSelectExpr(rawExpr, sampleRow);
+          }
+        }
+        if (!havingClause || evaluateWhereClause(havingClause, outRow)) {
+          resultRows.push(outRow);
+        }
+      }
+    } else if (colsRaw === '*') {
+      resultRows = workingRows.map((r) => {
+        const clean: Record<string, unknown> = {};
+        if (joinMatches.length === 0) {
+          for (const [k, v] of Object.entries(r)) {
+            if (!k.includes('.')) clean[k] = v;
+          }
+        } else {
+          for (const { alias, col } of involvedSchemaCols) {
+            const key = col in clean ? `${alias}.${col}` : col;
+            clean[key] = `${alias}.${col}` in r ? r[`${alias}.${col}`] : r[col];
+          }
+          if (Object.keys(clean).length === 0) {
+            for (const [k, v] of Object.entries(r)) {
+              if (!k.includes('.')) clean[k] = v;
+            }
+          }
+        }
+        return clean;
       });
-    }
-
-    if (orderCol) {
-      rows.sort((a, b) => {
-        const av = a[orderCol];
-        const bv = b[orderCol];
-        const cmp =
-          typeof av === 'number' && typeof bv === 'number'
-            ? av - bv
-            : String(av ?? '').localeCompare(String(bv ?? ''));
-        return orderDir === 'DESC' ? -cmp : cmp;
-      });
-    }
-
-    if (limitN !== null) {
-      rows = rows.slice(0, limitN);
-    }
-
-    if (/^COUNT\(\s*\*\s*\)$/i.test(colsRaw)) {
-      const countRows = [{ count: rows.length }];
-      return { success: true, rows: countRows, message: `1 row in set (count=${rows.length}).` };
-    }
-
-    if (colsRaw !== '*') {
-      const cols = colsRaw.split(',').map((c) => c.trim());
-      rows = rows.map((r) => {
+    } else {
+      resultRows = workingRows.map((r) => {
         const proj: Record<string, unknown> = {};
-        cols.forEach((c) => (proj[c] = r[c]));
+        for (const item of colItems) {
+          const starAliasMatch = item.trim().match(/^(`?[a-zA-Z_]\w*`?)\.\*$/);
+          if (starAliasMatch) {
+            const targetAlias = stripIdentTicks(starAliasMatch[1]);
+            for (const [k, v] of Object.entries(r)) {
+              if (k.startsWith(`${targetAlias}.`)) {
+                const bare = k.slice(targetAlias.length + 1);
+                proj[bare in proj ? k : bare] = v;
+              }
+            }
+            continue;
+          }
+          const asMatch = item.match(/^([\s\S]+?)\s+AS\s+(`?[a-zA-Z_]\w*`?|'[^']+'|"[^"]+")$/i);
+          const rawExpr = asMatch ? asMatch[1].trim() : item.trim();
+          const label = asMatch
+            ? stripIdentTicks(asMatch[2]).replace(/^['"]|['"]$/g, '')
+            : stripIdentTicks(rawExpr.includes('.') ? rawExpr.split('.').pop() || rawExpr : rawExpr);
+          proj[label] = evaluateScalarSelectExpr(rawExpr, r);
+        }
         return proj;
       });
     }
-    return { success: true, rows, message: `${rows.length} row(s) in set.` };
-  }
 
-  const insertMatch = sql.match(
-    /^INSERT\s+INTO\s+([a-zA-Z_]\w*)\s*\(([^)]+)\)\s*VALUES\s*\(([^)]+)\)$/i
-  );
-  if (insertMatch) {
-    const tbl = insertMatch[1].toLowerCase();
-    if (!sqlTables[tbl]) sqlTables[tbl] = [];
-    const cols = insertMatch[2].split(',').map((c) => c.trim());
-    const vals = insertMatch[3].split(',').map((v) => v.trim().replace(/^['"]|['"]$/g, ''));
-    const nextId = sqlTables[tbl].reduce((m, r) => Math.max(m, Number(r.id || 0)), 0) + 1;
-    const row: Record<string, unknown> = { id: nextId };
-    cols.forEach((c, idx) => {
-      const raw = vals[idx] ?? '';
-      row[c] = /^\d+(\.\d+)?$/.test(raw) ? Number(raw) : raw;
-    });
-    sqlTables[tbl].push(row);
-    return { success: true, message: `Query OK, 1 row affected (id=${nextId}).` };
-  }
+    // Apply DISTINCT
+    if (isDistinct) {
+      const seen = new Set<string>();
+      resultRows = resultRows.filter((r) => {
+        const key = JSON.stringify(r);
+        if (seen.has(key)) return false;
+        seen.add(key);
+        return true;
+      });
+    }
 
-  const updateMatch = sql.match(
-    /^UPDATE\s+([a-zA-Z_]\w*)\s+SET\s+(.+?)(?:\s+WHERE\s+([a-zA-Z_]\w*)\s*=\s*['"]?([^'"]+)['"]?)?$/i
-  );
-  if (updateMatch) {
-    const tbl = updateMatch[1].toLowerCase();
-    const table = sqlTables[tbl];
-    if (!table) return { success: false, message: `ERROR 1146: Table '${tbl}' doesn't exist` };
-    const assignments = splitTopLevelCommas(updateMatch[2]).map((part) => {
-      const eq = part.indexOf('=');
-      const col = part.slice(0, eq).trim();
-      const rawVal = part.slice(eq + 1).trim().replace(/^['"]|['"]$/g, '');
-      const val = /^\d+(\.\d+)?$/.test(rawVal) ? Number(rawVal) : rawVal;
-      return { col, val };
-    });
-    const whereCol = updateMatch[3];
-    const whereVal = updateMatch[4];
-    let updated = 0;
-    for (const row of table) {
-      if (!whereCol || String(row[whereCol]) === String(whereVal)) {
-        for (const a of assignments) {
-          row[a.col] = a.val;
+    // Apply ORDER BY (multi-column)
+    if (orderByClause) {
+      const specs = splitTopLevelCommas(orderByClause).map((part) => {
+        const m = part.trim().match(/^([\s\S]+?)(?:\s+(ASC|DESC))?$/i);
+        return {
+          col: stripIdentTicks(m?.[1] || part),
+          dir: (m?.[2] || 'ASC').toUpperCase(),
+        };
+      });
+      resultRows.sort((a, b) => {
+        for (const sp of specs) {
+          const av = getRowField(a, sp.col);
+          const bv = getRowField(b, sp.col);
+          let cmp = 0;
+          if (av === bv) cmp = 0;
+          else if (av === null || av === undefined) cmp = -1;
+          else if (bv === null || bv === undefined) cmp = 1;
+          else if (typeof av === 'number' && typeof bv === 'number') cmp = av - bv;
+          else cmp = String(av).localeCompare(String(bv));
+          if (cmp !== 0) return sp.dir === 'DESC' ? -cmp : cmp;
         }
-        updated++;
+        return 0;
+      });
+    }
+
+    // Apply LIMIT [offset,] count [OFFSET offset]
+    if (limitClause) {
+      const offsetSyntax = limitClause.match(/^(\d+)\s+OFFSET\s+(\d+)$/i);
+      const commaSyntax = limitClause.match(/^(\d+)\s*,\s*(\d+)$/);
+      const singleSyntax = limitClause.match(/^(\d+)$/);
+      if (offsetSyntax) {
+        const count = Number(offsetSyntax[1]);
+        const offset = Number(offsetSyntax[2]);
+        resultRows = resultRows.slice(offset, offset + count);
+      } else if (commaSyntax) {
+        const offset = Number(commaSyntax[1]);
+        const count = Number(commaSyntax[2]);
+        resultRows = resultRows.slice(offset, offset + count);
+      } else if (singleSyntax) {
+        resultRows = resultRows.slice(0, Number(singleSyntax[1]));
       }
     }
-    return { success: true, message: `Query OK, ${updated} row(s) updated.` };
-  }
 
-  const deleteMatch = sql.match(
-    /^DELETE\s+FROM\s+([a-zA-Z_]\w*)(?:\s+WHERE\s+([a-zA-Z_]\w*)\s*=\s*['"]?([^'"]+)['"]?)?$/i
-  );
-  if (deleteMatch) {
-    const tbl = deleteMatch[1].toLowerCase();
-    const table = sqlTables[tbl];
-    if (!table) return { success: false, message: `ERROR 1146: Table '${tbl}' doesn't exist` };
-    if (!deleteMatch[2]) {
-      const count = table.length;
-      sqlTables[tbl] = [];
-      return { success: true, message: `Query OK, ${count} row(s) deleted.` };
-    }
-    const before = table.length;
-    sqlTables[tbl] = table.filter((r) => String(r[deleteMatch[2]]) !== String(deleteMatch[3]));
-    return { success: true, message: `Query OK, ${before - sqlTables[tbl].length} row(s) deleted.` };
+    return {
+      success: true,
+      rows: resultRows,
+      message: `${resultRows.length} row(s) in set (0.00 sec)`,
+    };
   }
 
   return {
     success: false,
-    message: `You have an error in your SQL syntax near '${sql.slice(0, 28)}'. Try SELECT * FROM students; or SHOW TABLES;`,
+    message: `ERROR 1064 (42000): You have an error in your SQL syntax near '${sql.slice(0, 32)}'. Try SHOW TABLES; or SELECT * FROM students;`,
+  };
+}
+
+function orderSqlFilesForExecution(files: ProjectFile[]): ProjectFile[] {
+  const sqlFiles = files.filter((f) => f.language === 'sql');
+  const rank = (name: string) => {
+    const lower = name.toLowerCase();
+    if (lower === 'schema.sql' || lower === 'init.sql') return 0;
+    if (lower === 'data.sql' || lower === 'seed.sql') return 1;
+    return 2;
+  };
+  return [...sqlFiles].sort((a, b) => rank(a.name) - rank(b.name));
+}
+
+export function runSqlWorkspace(files: ProjectFile[]): ExecutionResult {
+  const start = Date.now();
+  const orderedFiles = orderSqlFilesForExecution(files);
+  if (orderedFiles.length === 0) {
+    return {
+      success: false,
+      stdout: '',
+      stderr: 'No .sql files found in the workspace.',
+      diagnostics: [],
+      compileTimeMs: 0,
+      runTimeMs: Date.now() - start,
+    };
+  }
+
+  const tables = createDefaultSqlTables();
+  const outputSections: string[] = [];
+  let executedCount = 0;
+
+  for (const file of orderedFiles) {
+    const statements = splitSqlStatements(file.content);
+    for (const stmt of statements) {
+      executedCount++;
+      const res = executeSqlCommand(tables, stmt.sql);
+      if (!res.success) {
+        const diagnostic: DiagnosticItem = {
+          file: file.name,
+          line: stmt.line,
+          column: 1,
+          severity: 'error',
+          message: res.message,
+          suggestion: 'Check SQL keywords, table/column names, and use single quotes for strings.',
+        };
+        return {
+          success: false,
+          stdout: outputSections.join('\n\n'),
+          stderr: `[${file.name}:${stmt.line}] ${res.message}`,
+          diagnostics: [diagnostic],
+          compileTimeMs: 0,
+          runTimeMs: Date.now() - start,
+          suggestions: [diagnostic.suggestion || 'Check your SQL syntax.'],
+        };
+      }
+      // Show output for user files (or non-boilerplate statements)
+      if (!file.readOnly) {
+        if (res.rows) {
+          outputSections.push(`${formatMySqlTable(res.rows)}\n${res.message}`);
+        } else {
+          outputSections.push(res.message);
+        }
+      }
+    }
+  }
+
+  if (executedCount === 0) {
+    return {
+      success: false,
+      stdout: '',
+      stderr: 'No executable SQL statements found. Write a query like SELECT * FROM students; and click Run SQL.',
+      diagnostics: [],
+      compileTimeMs: 0,
+      runTimeMs: Date.now() - start,
+    };
+  }
+
+  return {
+    success: true,
+    stdout:
+      outputSections.join('\n\n') ||
+      `Executed ${executedCount} SQL statement(s) successfully.`,
+    stderr: '',
+    diagnostics: [],
+    compileTimeMs: 0,
+    runTimeMs: Date.now() - start,
   };
 }
 
@@ -3724,37 +5937,85 @@ export function runTestSuite(
       });
     }
   } else if (mode === 'sql') {
-    const sqlFiles = files.filter((f) => f.language === 'sql');
-    const tables: Record<string, Record<string, unknown>[]> = {
-      students: [
-        { id: 1, name: 'Elena Rostova', email: 'elena@javalab.dev', major: 'Computer Science', gpa: 3.9 },
-        { id: 2, name: 'Marcus Chen', email: 'marcus@javalab.dev', major: 'Backend Systems', gpa: 3.7 },
-      ],
-    };
-    const queries = sqlFiles
-      .flatMap((f) => f.content.split(';'))
-      .map((s) => s.replace(/--.*$/gm, '').trim())
-      .filter(Boolean);
+    const orderedSqlFiles = orderSqlFilesForExecution(files);
+    const tables = createDefaultSqlTables();
+    const allSelectPayloads: string[] = [];
     let lastRes: { success: boolean; rows?: Record<string, unknown>[]; message: string } = {
       success: false,
       message: 'No SQL queries found',
     };
-    for (const q of queries) {
-      lastRes = executeSqlCommand(tables, q);
+    let failedDiagnostic: DiagnosticItem | null = null;
+    const tableBlocks: string[] = [];
+
+    for (const file of orderedSqlFiles) {
+      const statements = splitSqlStatements(file.content);
+      for (const stmt of statements) {
+        const res = executeSqlCommand(tables, stmt.sql);
+        lastRes = res;
+        if (!res.success) {
+          failedDiagnostic = {
+            file: file.name,
+            line: stmt.line,
+            column: 1,
+            severity: 'error',
+            message: res.message,
+            suggestion: 'Fix the SQL syntax error and re-run mvn test.',
+          };
+          break;
+        }
+        if (res.rows) {
+          allSelectPayloads.push(JSON.stringify(res.rows));
+          if (!file.readOnly) {
+            tableBlocks.push(`${formatMySqlTable(res.rows)}\n${res.message}`);
+          }
+        }
+      }
+      if (failedDiagnostic) break;
     }
-    const serialized = JSON.stringify(lastRes.rows ?? lastRes.message);
+
+    if (failedDiagnostic) {
+      return {
+        success: false,
+        stdout: tableBlocks.join('\n\n'),
+        stderr: `[${failedDiagnostic.file}:${failedDiagnostic.line}] ${failedDiagnostic.message}`,
+        diagnostics: [failedDiagnostic],
+        compileTimeMs: 0,
+        runTimeMs: Date.now() - start,
+        testResults: testCases.map((tc) => ({
+          id: tc.id,
+          name: tc.name,
+          hidden: Boolean(tc.hidden),
+          passed: false,
+          expected: (tc.expectedContains || []).join(', '),
+          actual: failedDiagnostic!.message,
+          error: failedDiagnostic!.message,
+        })),
+        suggestions: [failedDiagnostic.suggestion || 'Check your SQL syntax.'],
+      };
+    }
+
+    const lastPayload = JSON.stringify(lastRes.rows ?? lastRes.message);
+    const combinedSelects = allSelectPayloads.join('\n') || lastPayload;
     for (const tc of testCases) {
-      const missing = (tc.expectedContains || []).filter((sub) => !serialized.includes(sub));
+      const targetText =
+        allSelectPayloads.length > 0 && lastRes.rows
+          ? lastPayload
+          : combinedSelects;
+      const missing = (tc.expectedContains || []).filter((sub) => !targetText.includes(sub));
+      const matchedAnywhere =
+        missing.length === 0 ||
+        (tc.expectedContains || []).every((sub) => combinedSelects.includes(sub));
+
       results.push({
         id: tc.id,
         name: tc.name,
         hidden: Boolean(tc.hidden),
-        passed: lastRes.success && missing.length === 0,
+        passed: lastRes.success && matchedAnywhere,
         expected: (tc.expectedContains || []).join(', '),
-        actual: serialized,
+        actual: targetText,
         error: !lastRes.success
           ? lastRes.message
-          : missing.length > 0
+          : !matchedAnywhere
           ? `Expected result to contain: ${missing.join(', ')}`
           : undefined,
       });

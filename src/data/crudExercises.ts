@@ -620,7 +620,7 @@ public class ProductController {
     previewAppId: 'http-inspector',
     conceptTitle: 'Why Real Backends Use Request & Response DTOs',
     conceptExplanation:
-      'Your internal database model often has private fields like `supplierCost` or `internalNotes` that customers must never see or overwrite. A Request DTO (`ProductRequest`) controls what users can send, and a Response DTO (`ProductResponse`) controls what users see back.',
+      'Your database table sometimes holds secret numbers like `supplierCost` that shoppers should never see. So we use two simple boxes: an Input box (`ProductRequest`) for what users send in, and an Output box (`ProductResponse`) for what we safely show back.',
     whyItMatters:
       'Protects private company fields and lets you change your database shape without breaking mobile/web clients.',
     analogy:
@@ -1446,7 +1446,7 @@ public class PostController {
     previewAppId: 'ai-assistant',
     conceptTitle: 'How a Java Backend Connects to an AI API',
     conceptExplanation:
-      'This problem is 100% ready-made so you can study the pattern and run it right away! Your browser sends a question to your Spring Boot endpoint `POST /api/ai/ask`. Then `AiService.java` attaches a clear system instruction, calls `GeminiClient.generate(...)` securely on the server (so your API key stays secret), and returns an `AiResponse` DTO.',
+      'This lesson is ready to run! When a user types a question on your page, it travels to your Java backend (`POST /api/ai/ask`). Then `AiService.java` uses your hidden server key to ask the AI and sends the answer cleanly back to your screen.',
     whyItMatters:
       'Never put an AI API key inside frontend React/HTML code where anyone can copy it. Always route AI requests through your Spring Boot backend first so you can validate prompts, track users, and keep secrets hidden.',
     analogy:
@@ -1655,7 +1655,7 @@ public class AiController {
     previewAppId: 'multipart-files',
     conceptTitle: 'Sending & Downloading Real Files with multipart/form-data',
     conceptExplanation:
-      'JSON is great for simple text and numbers, like a name or price. But pictures, PDFs, and CSV files are made of raw bytes, not plain JSON text. So browsers send files inside `multipart/form-data`—a request split into labeled pockets (`MultipartFile` for the file, `@RequestParam` for notes). When the user wants the file back, your backend returns `ResponseEntity<byte[]>` with its name and file type so the browser can show or download it.',
+      'JSON only works for plain text and numbers—not photos or PDFs! To upload a real file, the browser packs it into a labeled box (`multipart/form-data`) with the file in one pocket and a note in the other. Later, `GET /api/files/{id}/download` sends that exact file back so you can view or save it.',
     whyItMatters:
       'Almost every real app needs file upload and download—profile photos, receipts, resumes, and attachments.',
     analogy:

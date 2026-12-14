@@ -13,6 +13,7 @@
   --accent-hover: #1D4ED8;
   --accent-soft: #EFF6FF;
   --accent-text: #1E40AF;
+  --on-accent: #FFFFFF;
   --success: #16A34A;
   --success-soft: #F0FDF4;
   --warning: #D97706;
@@ -32,8 +33,9 @@
   --border-color: #273449;
   --accent: #38BDF8;
   --accent-hover: #0EA5E9;
-  --accent-soft: rgba(56, 189, 248, 0.12);
+  --accent-soft: rgba(56, 189, 248, 0.14);
   --accent-text: #7DD3FC;
+  --on-accent: #071324;
   --success: #4ADE80;
   --success-soft: rgba(74, 222, 128, 0.12);
   --warning: #FBBF24;
@@ -70,12 +72,71 @@ body,
   font-family: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, sans-serif;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
+  cursor: default;
+}
+
+button,
+[role="button"],
+a[href],
+select,
+summary,
+input[type="checkbox"],
+input[type="radio"] {
+  cursor: pointer;
+}
+
+button:disabled,
+[aria-disabled="true"] {
+  cursor: not-allowed !important;
+}
+
+input:not([type="checkbox"]):not([type="radio"]):not([type="button"]):not([type="submit"]),
+textarea {
+  cursor: text;
+  user-select: text;
 }
 
 .font-mono,
 code,
 pre {
   font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+
+pre,
+code {
+  cursor: text;
+  user-select: text;
+}
+
+/* Monaco Editor cursor clarity */
+.monaco-editor .view-lines {
+  cursor: text;
+}
+
+.monaco-editor .margin,
+.monaco-editor .margin-view-overlays {
+  cursor: default;
+}
+
+.javalab-editor-readonly .monaco-editor .view-lines {
+  cursor: default !important;
+}
+
+.javalab-editor-readonly .monaco-editor .cursor {
+  opacity: 0.25 !important;
+}
+
+/* Lock resize cursor across whole viewport during panel drag */
+body.javalab-resizing-col,
+body.javalab-resizing-col * {
+  cursor: col-resize !important;
+  user-select: none !important;
+}
+
+body.javalab-resizing-row,
+body.javalab-resizing-row * {
+  cursor: row-resize !important;
+  user-select: none !important;
 }
 
 .tabular-nums {

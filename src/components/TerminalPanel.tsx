@@ -64,17 +64,6 @@ export const TerminalPanel: React.FC<TerminalPanelProps> = ({
     }
   }, [lines, collapsed]);
 
-  // Keep prompt focusable after terminal expands or finishes a command
-  useEffect(() => {
-    if (!collapsed && !isBusy) {
-      // Only refocus if user is already interacting with terminal or just expanded it
-      const active = document.activeElement;
-      if (!active || active === document.body || active === inputRef.current) {
-        inputRef.current?.focus();
-      }
-    }
-  }, [collapsed, isBusy]);
-
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     const cmd = input.trim();
@@ -142,7 +131,7 @@ export const TerminalPanel: React.FC<TerminalPanelProps> = ({
     >
       {/* Terminal Toolbar (Permanently Dark) */}
       <div
-        className="h-9 px-3 flex items-center justify-between gap-3 border-b shrink-0"
+        className="h-9 px-3 flex items-center justify-between gap-3 border-b shrink-0 select-none"
         style={{
           backgroundColor: '#0B121F',
           borderColor: '#273449',
@@ -243,7 +232,7 @@ export const TerminalPanel: React.FC<TerminalPanelProps> = ({
           {lines.map((line) => (
             <pre
               key={line.id}
-              className="whitespace-pre-wrap break-words m-0 font-mono select-text"
+              className="whitespace-pre-wrap break-words m-0 font-mono select-text cursor-text"
               style={{ color: getLineColor(line.type) }}
             >
               {line.text}

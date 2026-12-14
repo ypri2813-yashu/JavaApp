@@ -1,11 +1,12 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { PanelLeftOpen, PanelRightOpen, X, CheckCircle2, AlertCircle, Info } from 'lucide-react';
+import { BookOpen, Globe, GitBranch, X, CheckCircle2, AlertCircle, Info } from 'lucide-react';
 import { TopNav } from './components/TopNav';
 import { LeftSidebar } from './components/LeftSidebar';
 import { InstructionsPanel } from './components/InstructionsPanel';
 import { CodeEditorPanel } from './components/CodeEditorPanel';
 import { TerminalPanel } from './components/TerminalPanel';
 import { LivePreviewPanel } from './components/LivePreviewPanel';
+import { ApiFlowChart } from './components/ApiFlowChart';
 import {
   DashboardView,
   ProgressView,
@@ -84,10 +85,11 @@ export default function App() {
   const [activeLessonId, setActiveLessonId] = useState<string>(ALL_LESSONS[0].id);
   const [activeProjectId, setActiveProjectId] = useState<string>(PROJECTS[0].id);
 
-  // IDE Panels Layout State (Collapsible & Resizable)
+  // IDE Panels Layout State (Tutorial & Live Preview hidden by default for a clean workspace)
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
-  const [instructionsCollapsed, setInstructionsCollapsed] = useState(false);
-  const [previewCollapsed, setPreviewCollapsed] = useState(false);
+  const [instructionsCollapsed, setInstructionsCollapsed] = useState(true);
+  const [previewCollapsed, setPreviewCollapsed] = useState(true);
+  const [flowModalOpen, setFlowModalOpen] = useState(false);
   const [terminalCollapsed, setTerminalCollapsed] = useState(false);
   const [terminalExpanded, setTerminalExpanded] = useState(false);
   const [focusMode, setFocusMode] = useState(false);
@@ -181,10 +183,17 @@ export default function App() {
     currentLesson?.previewAppId ?? currentProject?.previewAppId ?? 'console';
   const activeTestCases = currentLesson?.testCases ?? currentProject?.testCases ?? [];
 
+  const isBusyRef = useRef(false);
+  const activeItemIdRef = useRef(activeItemId);
+  const dirtyFilesRef = useRef(dirtyFiles);
+  activeItemIdRef.current = activeItemId;
+  dirtyFilesRef.current = dirtyFiles;
+
   // Load persisted files when switching lesson/project
   useEffect(() => {
     if (workspaceMode === 'dashboard') return;
     const starterFiles = currentLesson?.files ?? currentProject?.files ?? [];
+    const targetItemId = activeItemId;
     setFiles(starterFiles);
     setActiveFilePath(
       starterFiles.find((f) => !f.readOnly)?.path || starterFiles[0]?.path || ''
@@ -201,22 +210,45 @@ export default function App() {
     fetch('/api/workspace/load', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ sessionId, itemId: activeItemId, starterFiles }),
+      body: JSON.stringify({ sessionId, itemId: targetItemId, starterFiles }),
     })
       .then((r) => r.json())
       .then((data) => {
-        if (!cancelled && data?.ok && Array.isArray(data.files)) {
-          setFiles(data.files);
+        if (
+          cancelled ||
+          activeItemIdRef.current !== targetItemId ||
+          !data?.ok ||
+          !Array.isArray(data.files)
+        ) {
+          return;
         }
+        const loadedFiles = data.files as ProjectFile[];
+        setFiles((currentFiles) => {
+          const currentByPath = new Map(currentFiles.map((f) => [f.path, f]));
+          const dirtyMap = dirtyFilesRef.current;
+          if (Object.values(dirtyMap).some(Boolean)) {
+            return loadedFiles.map((lf) =>
+              dirtyMap[lf.path] && currentByPath.has(lf.path)
+                ? currentByPath.get(lf.path)!
+                : lf
+            );
+          }
+          return loadedFiles;
+        });
+        setActiveFilePath((prevPath) =>
+          loadedFiles.some((f) => f.path === prevPath)
+            ? prevPath
+            : loadedFiles.find((f) => !f.readOnly)?.path || loadedFiles[0]?.path || ''
+        );
       })
       .catch(() => {});
 
     fetch(
-      `/api/execute/spring/status?sessionId=${encodeURIComponent(sessionId)}&itemId=${encodeURIComponent(activeItemId)}`
+      `/api/execute/spring/status?sessionId=${encodeURIComponent(sessionId)}&itemId=${encodeURIComponent(targetItemId)}`
     )
       .then((r) => r.json())
       .then((data) => {
-        if (!cancelled && data) {
+        if (!cancelled && activeItemIdRef.current === targetItemId && data) {
           setServerRunning(Boolean(data.running));
           setEndpoints(Array.isArray(data.endpoints) ? data.endpoints : []);
         }
@@ -267,6 +299,13 @@ export default function App() {
     }
     if (next.completedProjects.length >= 1) badges.add('fullstack-builder');
     if (next.completedQuizzes.length >= 5) badges.add('quiz-scholar');
+    if (
+      ALL_LESSONS.filter((l) => l.levelId === 'concurrency').every((l) =>
+        next.completedLessons.includes(l.id)
+      )
+    ) {
+      badges.add('concurrency-builder');
+    }
     return [...badges];
   }, []);
 
@@ -441,9 +480,18 @@ export default function App() {
   }, [currentLesson, currentProject, sessionId, activeItemId, appendTerminal]);
 
   const handleRunCode = useCallback(async () => {
+    if (isBusyRef.current) return;
+    isBusyRef.current = true;
     setIsBusy(true);
     setTerminalCollapsed(false);
-    const cmd = activeMode === 'spring-boot' ? 'mvn spring-boot:run' : activeMode === 'sql' ? 'mvn test' : 'java Main.java';
+    const primarySqlFile =
+      files.find((f) => f.language === 'sql' && !f.readOnly)?.name || 'queries.sql';
+    const cmd =
+      activeMode === 'spring-boot'
+        ? 'mvn spring-boot:run'
+        : activeMode === 'sql'
+        ? `mysql < ${primarySqlFile}`
+        : 'java Main.java';
     appendTerminal([{ type: 'command', text: `$ ${cmd}` }]);
 
     try {
@@ -471,28 +519,32 @@ export default function App() {
           data.success ? 'Spring Boot running on :8080' : 'Spring Boot startup failed'
         );
       } else if (activeMode === 'sql') {
-        const res = await fetch('/api/execute/test', {
+        const res = await fetch('/api/execute/sql', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
             sessionId,
             itemId: activeItemId,
-            mode: 'sql',
             files,
-            testCases: activeTestCases,
           }),
         });
         const data = (await res.json()) as ExecutionResult;
         setLastExecution(data);
-        setTestResults(data.testResults || null);
+        setDiagnostics(data.diagnostics || []);
+        setSuggestions(data.suggestions || []);
         setDirtyFiles({});
         appendTerminal([
           {
             type: data.success ? 'success' : 'stderr',
-            text: data.success ? data.stdout : `${data.stdout}\n${data.stderr}`.trim(),
+            text: data.success
+              ? data.stdout
+              : `${data.stdout ? data.stdout + '\n' : ''}${data.stderr}`.trim(),
           },
         ]);
-        showToast(data.success ? 'success' : 'error', data.success ? 'SQL queries passed' : 'SQL check failed');
+        showToast(
+          data.success ? 'success' : 'error',
+          data.success ? 'MySQL queries executed' : 'MySQL query error'
+        );
       } else {
         const res = await fetch('/api/execute/java', {
           method: 'POST',
@@ -518,9 +570,10 @@ export default function App() {
         );
       }
     } finally {
+      isBusyRef.current = false;
       setIsBusy(false);
     }
-  }, [activeMode, sessionId, activeItemId, files, stdinValue, activeTestCases, appendTerminal, showToast]);
+  }, [activeMode, sessionId, activeItemId, files, stdinValue, appendTerminal, showToast]);
 
   const handleStopServer = useCallback(async () => {
     await fetch('/api/execute/spring/stop', {
@@ -533,6 +586,8 @@ export default function App() {
   }, [sessionId, activeItemId, appendTerminal]);
 
   const handleRunTests = useCallback(async () => {
+    if (isBusyRef.current) return;
+    isBusyRef.current = true;
     setIsBusy(true);
     setTerminalCollapsed(false);
     appendTerminal([{ type: 'command', text: '$ mvn test' }]);
@@ -575,6 +630,7 @@ export default function App() {
         showToast('error', 'Some test assertions failed — check Test Cases');
       }
     } finally {
+      isBusyRef.current = false;
       setIsBusy(false);
     }
   }, [
@@ -596,6 +652,8 @@ export default function App() {
         setTerminalLines([]);
         return;
       }
+      if (isBusyRef.current) return;
+      isBusyRef.current = true;
       setIsBusy(true);
       appendTerminal([{ type: 'command', text: `$ ${command}` }]);
       try {
@@ -636,6 +694,7 @@ export default function App() {
           appendTerminal([{ type: data.kind || 'stdout', text: data.output }]);
         }
       } finally {
+        isBusyRef.current = false;
         setIsBusy(false);
       }
     },
@@ -745,10 +804,13 @@ export default function App() {
     [sessionId, activeItemId, appendTerminal]
   );
 
-  // Global IDE keyboard shortcuts (Ctrl/Cmd+S, Ctrl/Cmd+Enter, Ctrl/Cmd+Shift+Enter)
+  // Global IDE keyboard shortcuts (skip Monaco targets because editor.addCommand handles them)
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (!(e.metaKey || e.ctrlKey) || workspaceMode === 'dashboard' || activeNav !== 'workspace') {
+        return;
+      }
+      if ((e.target as HTMLElement | null)?.closest?.('.monaco-editor')) {
         return;
       }
       if (e.key.toLowerCase() === 's') {
@@ -756,18 +818,24 @@ export default function App() {
         handleSaveFiles();
       } else if (e.key === 'Enter' && e.shiftKey) {
         e.preventDefault();
-        if (!isBusy) handleRunTests();
+        if (!isBusyRef.current) handleRunTests();
       } else if (e.key === 'Enter') {
         e.preventDefault();
-        if (!isBusy) handleRunCode();
+        if (!isBusyRef.current) handleRunCode();
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [workspaceMode, activeNav, isBusy, handleSaveFiles, handleRunCode, handleRunTests]);
+  }, [workspaceMode, activeNav, handleSaveFiles, handleRunCode, handleRunTests]);
 
   // Drag resize handlers for IDE panels
   const draggingRef = useRef<'left' | 'right' | 'bottom' | null>(null);
+
+  const startPanelDrag = useCallback((axis: 'left' | 'right' | 'bottom') => {
+    draggingRef.current = axis;
+    document.body.classList.remove('javalab-resizing-col', 'javalab-resizing-row');
+    document.body.classList.add(axis === 'bottom' ? 'javalab-resizing-row' : 'javalab-resizing-col');
+  }, []);
 
   useEffect(() => {
     const onMove = (e: MouseEvent) => {
@@ -783,12 +851,14 @@ export default function App() {
     };
     const onUp = () => {
       draggingRef.current = null;
+      document.body.classList.remove('javalab-resizing-col', 'javalab-resizing-row');
     };
     window.addEventListener('mousemove', onMove);
     window.addEventListener('mouseup', onUp);
     return () => {
       window.removeEventListener('mousemove', onMove);
       window.removeEventListener('mouseup', onUp);
+      document.body.classList.remove('javalab-resizing-col', 'javalab-resizing-row');
     };
   }, [sidebarCollapsed]);
 
@@ -831,7 +901,7 @@ export default function App() {
     activeMode === 'spring-boot'
       ? ['mvn spring-boot:run', 'mvn test', 'curl http://localhost:8080/api/students', 'help']
       : activeMode === 'sql'
-      ? ['mvn test', 'sql "SHOW TABLES"', 'sql "SELECT * FROM students"', 'help']
+      ? ['sql "SHOW TABLES"', 'sql "SELECT * FROM students"', 'sql "DESC students"', 'mvn test']
       : ['java Main.java', 'javac Main.java', 'mvn test', 'help'];
 
   return (
@@ -915,91 +985,141 @@ export default function App() {
         )}
 
         {activeNav === 'workspace' && workspaceMode !== 'dashboard' && (
-          <main className="flex-1 min-w-0 flex overflow-hidden relative">
-            {/* LEFT PANEL — Learning Instructions */}
-            {instructionsCollapsed ? (
-              <div
-                className="w-9 border-r flex flex-col items-center py-2 shrink-0"
-                style={{
-                  backgroundColor: 'var(--bg-panel)',
-                  borderColor: 'var(--border-color)',
-                }}
-              >
+          <div className="flex-1 min-w-0 flex flex-col overflow-hidden">
+            {/* Eye-Catching Workspace Bar — clear toggles for Tutorial, Flow Chart & Live Preview */}
+            <div
+              className="min-h-11 px-3 py-1.5 border-b flex items-center justify-between gap-3 flex-wrap shrink-0 select-none"
+              style={{
+                backgroundColor: 'var(--bg-panel)',
+                borderColor: 'var(--border-color)',
+              }}
+            >
+              <div className="flex items-center gap-2 min-w-0 text-xs">
+                <span className="text-[13px] font-bold truncate" style={{ color: 'var(--text-primary)' }}>
+                  {currentLesson?.title ?? currentProject?.title}
+                </span>
+                <span className="hidden sm:inline shrink-0 font-medium" style={{ color: 'var(--text-secondary)' }}>
+                  · {currentLesson ? `Level ${currentLesson.levelNumber}` : `Project ${currentProject?.number}`}
+                </span>
+              </div>
+
+              <div className="flex items-center gap-2 flex-wrap shrink-0">
                 <button
                   type="button"
                   onClick={() => {
-                    setInstructionsCollapsed(false);
+                    setInstructionsCollapsed((c) => !c);
                     setFocusMode(false);
                   }}
-                  title="Expand instructions"
-                  className="w-7 h-7 rounded flex items-center justify-center cursor-pointer"
-                  style={{ color: 'var(--text-secondary)' }}
+                  className="h-8 px-3 rounded-lg border-[1.5px] text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer transition-all duration-150 hover:brightness-110 active:scale-[0.98]"
+                  style={{
+                    backgroundColor: !instructionsCollapsed ? 'var(--accent)' : 'var(--accent-soft)',
+                    borderColor: 'var(--accent)',
+                    color: !instructionsCollapsed ? 'var(--on-accent)' : 'var(--accent-text)',
+                  }}
                 >
-                  <PanelLeftOpen className="w-4 h-4" />
+                  <BookOpen className="w-3.5 h-3.5" />
+                  <span>{instructionsCollapsed ? 'Show Tutorial' : 'Hide Tutorial'}</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setFlowModalOpen(true)}
+                  className="h-8 px-3 rounded-lg border-[1.5px] text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer transition-all duration-150 hover:brightness-110 active:scale-[0.98]"
+                  style={{
+                    backgroundColor: flowModalOpen ? 'var(--warning)' : 'var(--warning-soft)',
+                    borderColor: 'var(--warning)',
+                    color: flowModalOpen ? '#081224' : 'var(--warning)',
+                  }}
+                >
+                  <GitBranch className="w-3.5 h-3.5" />
+                  <span>API Flow Chart</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    setPreviewCollapsed((c) => !c);
+                    setFocusMode(false);
+                  }}
+                  className="h-8 px-3 rounded-lg border-[1.5px] text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer transition-all duration-150 hover:brightness-110 active:scale-[0.98]"
+                  style={{
+                    backgroundColor: !previewCollapsed ? 'var(--success)' : 'var(--success-soft)',
+                    borderColor: 'var(--success)',
+                    color: !previewCollapsed ? '#081224' : 'var(--success)',
+                  }}
+                >
+                  <Globe className="w-3.5 h-3.5" />
+                  <span>{previewCollapsed ? 'Show Live Preview' : 'Hide Live Preview'}</span>
                 </button>
               </div>
-            ) : (
-              <>
-                <div
-                  style={{ width: instructionsWidth }}
-                  className="shrink-0 min-w-[240px] h-full overflow-hidden"
-                >
-                  <InstructionsPanel
-                    lesson={currentLesson}
-                    project={currentProject}
-                    isCompleted={
-                      currentLesson
-                        ? progress.completedLessons.includes(currentLesson.id)
-                        : currentProject
-                        ? progress.completedProjects.includes(currentProject.id)
-                        : false
-                    }
-                    quizCompleted={
-                      currentLesson
-                        ? progress.completedQuizzes.includes(currentLesson.id)
-                        : false
-                    }
-                    onQuizPassed={(lid) => awardCompletion('quiz', lid, 20)}
-                    testResults={testResults}
-                    diagnostics={diagnostics}
-                    suggestions={suggestions}
-                    hasPrev={
-                      workspaceMode === 'lesson'
-                        ? currentLessonIdx > 0
-                        : currentProjectIdx > 0
-                    }
-                    hasNext={
-                      workspaceMode === 'lesson'
-                        ? currentLessonIdx < ALL_LESSONS.length - 1
-                        : currentProjectIdx < PROJECTS.length - 1
-                    }
-                    onPrev={handlePrev}
-                    onNext={handleNext}
-                    onRunTests={handleRunTests}
-                    onToggleComplete={() => {
-                      if (currentLesson) {
-                        toggleCompletion('lesson', currentLesson.id, currentLesson.xp);
-                      } else if (currentProject) {
-                        toggleCompletion('project', currentProject.id, currentProject.xp);
+            </div>
+
+            <main className="flex-1 min-h-0 flex overflow-hidden relative">
+              {/* LEFT PANEL — Learning Instructions (Hidden by default) */}
+              {!instructionsCollapsed && (
+                <>
+                  <div
+                    style={{ width: instructionsWidth }}
+                    className="shrink-0 min-w-[240px] h-full overflow-hidden"
+                  >
+                    <InstructionsPanel
+                      lesson={currentLesson}
+                      project={currentProject}
+                      isCompleted={
+                        currentLesson
+                          ? progress.completedLessons.includes(currentLesson.id)
+                          : currentProject
+                          ? progress.completedProjects.includes(currentProject.id)
+                          : false
                       }
-                    }}
-                    onCollapse={() => setInstructionsCollapsed(true)}
-                    isRunningTests={isBusy}
+                      quizCompleted={
+                        currentLesson
+                          ? progress.completedQuizzes.includes(currentLesson.id)
+                          : false
+                      }
+                      onQuizPassed={(lid) => awardCompletion('quiz', lid, 20)}
+                      testResults={testResults}
+                      diagnostics={diagnostics}
+                      suggestions={suggestions}
+                      hasPrev={
+                        workspaceMode === 'lesson'
+                          ? currentLessonIdx > 0
+                          : currentProjectIdx > 0
+                      }
+                      hasNext={
+                        workspaceMode === 'lesson'
+                          ? currentLessonIdx < ALL_LESSONS.length - 1
+                          : currentProjectIdx < PROJECTS.length - 1
+                      }
+                      onPrev={handlePrev}
+                      onNext={handleNext}
+                      onRunTests={handleRunTests}
+                      onToggleComplete={() => {
+                        if (currentLesson) {
+                          toggleCompletion('lesson', currentLesson.id, currentLesson.xp);
+                        } else if (currentProject) {
+                          toggleCompletion('project', currentProject.id, currentProject.xp);
+                        }
+                      }}
+                      onCollapse={() => setInstructionsCollapsed(true)}
+                      onOpenFlowModal={() => setFlowModalOpen(true)}
+                      isRunningTests={isBusy}
+                    />
+                  </div>
+                  <div
+                    role="separator"
+                    aria-orientation="vertical"
+                    onMouseDown={() => startPanelDrag('left')}
+                    className="w-1.5 cursor-col-resize shrink-0 hover:bg-blue-500/40 transition-colors"
                   />
-                </div>
-                <div
-                  role="separator"
-                  aria-orientation="vertical"
-                  onMouseDown={() => (draggingRef.current = 'left')}
-                  className="w-1 cursor-col-resize shrink-0 hover:bg-blue-500/40 transition-colors"
-                />
-              </>
-            )}
+                </>
+              )}
 
             {/* CENTER COLUMN — Monaco Editor + Permanently Dark Terminal */}
             <div className="flex-1 min-w-[300px] flex flex-col overflow-hidden">
               <div className="flex-1 min-h-[180px] flex flex-col overflow-hidden">
                 <CodeEditorPanel
+                  workspaceId={activeItemId}
                   theme={theme}
                   files={files}
                   activeFilePath={activeFilePath}
@@ -1034,9 +1154,9 @@ export default function App() {
                   aria-orientation="horizontal"
                   onMouseDown={() => {
                     setTerminalExpanded(false);
-                    draggingRef.current = 'bottom';
+                    startPanelDrag('bottom');
                   }}
-                  className="h-1 cursor-row-resize shrink-0 hover:bg-blue-500/40 transition-colors"
+                  className="h-1.5 cursor-row-resize shrink-0 hover:bg-blue-500/40 transition-colors"
                 />
               )}
 
@@ -1068,35 +1188,14 @@ export default function App() {
               </div>
             </div>
 
-            {/* RIGHT PANEL — Live Frontend Preview & API Tester */}
-            {previewCollapsed ? (
-              <div
-                className="w-9 border-l flex flex-col items-center py-2 shrink-0"
-                style={{
-                  backgroundColor: 'var(--bg-panel)',
-                  borderColor: 'var(--border-color)',
-                }}
-              >
-                <button
-                  type="button"
-                  onClick={() => {
-                    setPreviewCollapsed(false);
-                    setFocusMode(false);
-                  }}
-                  title="Expand live preview"
-                  className="w-7 h-7 rounded flex items-center justify-center cursor-pointer"
-                  style={{ color: 'var(--text-secondary)' }}
-                >
-                  <PanelRightOpen className="w-4 h-4" />
-                </button>
-              </div>
-            ) : (
+            {/* RIGHT PANEL — Live Frontend Preview & API Tester (Hidden by default) */}
+            {!previewCollapsed && (
               <>
                 <div
                   role="separator"
                   aria-orientation="vertical"
-                  onMouseDown={() => (draggingRef.current = 'right')}
-                  className="w-1 cursor-col-resize shrink-0 hover:bg-blue-500/40 transition-colors"
+                  onMouseDown={() => startPanelDrag('right')}
+                  className="w-1.5 cursor-col-resize shrink-0 hover:bg-blue-500/40 transition-colors"
                 />
                 <div
                   style={{ width: previewWidth }}
@@ -1118,9 +1217,57 @@ export default function App() {
                 </div>
               </>
             )}
-          </main>
+            </main>
+          </div>
         )}
       </div>
+
+      {/* Step-by-Step API & REST Flow Chart Modal */}
+      {flowModalOpen && (
+        <div className="fixed inset-0 z-50 bg-black/55 flex items-center justify-center p-4">
+          <div
+            className="w-full max-w-3xl max-h-[90vh] overflow-y-auto rounded-xl border p-5 space-y-4"
+            style={{
+              backgroundColor: 'var(--bg-panel)',
+              borderColor: 'var(--border-color)',
+              color: 'var(--text-primary)',
+            }}
+          >
+            <div className="flex items-center justify-between gap-3">
+              <div>
+                <h2 className="text-base font-bold">
+                  How APIs Work — Step-by-Step Flow Before You Code
+                </h2>
+                <p className="text-xs mt-0.5" style={{ color: 'var(--text-secondary)' }}>
+                  Click any step below to see what happens from clicking a button to getting JSON back.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setFlowModalOpen(false)}
+                className="p-1.5 rounded-md border cursor-pointer hover:opacity-80"
+                style={{
+                  backgroundColor: 'var(--bg-secondary)',
+                  borderColor: 'var(--border-color)',
+                  color: 'var(--text-secondary)',
+                }}
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <ApiFlowChart
+              defaultKind={
+                currentLesson?.id.includes('ai-connect') || activePreviewId === 'ai-assistant'
+                  ? 'connect-api'
+                  : activeMode === 'java'
+                    ? 'java-core'
+                    : 'rest-api'
+              }
+            />
+          </div>
+        </div>
+      )}
 
       {/* User Profile Popover Modal */}
       {profileOpen && (
@@ -1185,8 +1332,8 @@ export default function App() {
                 setProfileOpen(false);
                 setActiveNav('progress');
               }}
-              className="w-full py-2 rounded-lg text-xs font-semibold text-white cursor-pointer"
-              style={{ backgroundColor: 'var(--accent)' }}
+              className="w-full py-2 rounded-lg text-xs font-semibold cursor-pointer"
+              style={{ backgroundColor: 'var(--accent)', color: 'var(--on-accent)' }}
             >
               View Full Progress &amp; Certificates
             </button>

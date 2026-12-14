@@ -385,8 +385,8 @@ export const LivePreviewPanel: React.FC<LivePreviewPanelProps> = ({
                 <button
                   type="button"
                   onClick={onStartServer}
-                  className="px-3 py-1.5 rounded text-white font-semibold cursor-pointer inline-flex items-center gap-1.5"
-                  style={{ backgroundColor: 'var(--accent)' }}
+                  className="px-3 py-1.5 rounded font-semibold cursor-pointer inline-flex items-center gap-1.5"
+                  style={{ backgroundColor: 'var(--accent)', color: 'var(--on-accent)' }}
                 >
                   <Play className="w-3 h-3" />
                   <span>Run Backend (mvn spring-boot:run)</span>
@@ -442,8 +442,8 @@ export const LivePreviewPanel: React.FC<LivePreviewPanelProps> = ({
                 <button
                   type="button"
                   onClick={onRunJava}
-                  className="px-2.5 py-1 rounded text-white font-semibold cursor-pointer"
-                  style={{ backgroundColor: 'var(--accent)' }}
+                  className="px-2.5 py-1 rounded font-semibold cursor-pointer"
+                  style={{ backgroundColor: 'var(--accent)', color: 'var(--on-accent)' }}
                 >
                   Execute
                 </button>
@@ -563,8 +563,8 @@ export const LivePreviewPanel: React.FC<LivePreviewPanelProps> = ({
                 <button
                   type="button"
                   onClick={onStartServer}
-                  className="px-2.5 py-1 rounded text-white font-semibold flex items-center gap-1 cursor-pointer shrink-0"
-                  style={{ backgroundColor: 'var(--accent)' }}
+                  className="px-2.5 py-1 rounded font-semibold flex items-center gap-1 cursor-pointer shrink-0"
+                  style={{ backgroundColor: 'var(--accent)', color: 'var(--on-accent)' }}
                 >
                   <Play className="w-3 h-3" />
                   <span>Start Server</span>
@@ -644,8 +644,8 @@ export const LivePreviewPanel: React.FC<LivePreviewPanelProps> = ({
                 <button
                   type="submit"
                   disabled={sending}
-                  className="px-3 py-1.5 rounded-md text-white font-semibold flex items-center gap-1 cursor-pointer disabled:opacity-50 shrink-0"
-                  style={{ backgroundColor: 'var(--accent)' }}
+                  className="px-3 py-1.5 rounded-md font-semibold flex items-center gap-1 cursor-pointer disabled:opacity-50 shrink-0"
+                  style={{ backgroundColor: 'var(--accent)', color: 'var(--on-accent)' }}
                 >
                   <Send className="w-3.5 h-3.5" />
                   <span>{sending ? '...' : 'Send'}</span>

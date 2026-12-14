@@ -178,6 +178,73 @@ function registerMonacoEnhancements() {
           documentation: 'Return HTTP 200 OK with body',
           range,
         },
+        {
+          label: 'ArrayDeque (Queue/Stack)',
+          kind: monaco.languages.CompletionItemKind.Snippet,
+          insertText: 'Queue<${1:String}> ${2:queue} = new ArrayDeque<>();',
+          insertTextRules: monaco.languages.CompletionItemInsertTextRule.InsertAsSnippet,
+          documentation: 'Fast FIFO queue or LIFO stack',
+          range,
+        },
+        {
+          label: 'TreeMap (Sorted Map)',
+          kind: monaco.languages.CompletionItemKind.Snippet,
+          insertText: 'Map<${1:String}, ${2:Integer}> ${3:map} = new TreeMap<>();',
+          insertTextRules: monaco.languages.CompletionItemInsertTextRule.InsertAsSnippet,
+          documentation: 'Sorted key-value map',
+          range,
+        },
+        {
+          label: 'Comparator.comparingInt',
+          kind: monaco.languages.CompletionItemKind.Snippet,
+          insertText: '${1:list}.sort(Comparator.comparingInt(${2:Item}::${3:getPriority}));',
+          insertTextRules: monaco.languages.CompletionItemInsertTextRule.InsertAsSnippet,
+          documentation: 'Sort list of objects by int getter',
+          range,
+        },
+        {
+          label: 'Thread + Runnable',
+          kind: monaco.languages.CompletionItemKind.Snippet,
+          insertText:
+            'Thread ${1:worker} = new Thread(() -> {\n\t${2}\n}, "${3:Worker-1}");\n${1:worker}.start();\n${1:worker}.join();',
+          insertTextRules: monaco.languages.CompletionItemInsertTextRule.InsertAsSnippet,
+          documentation: 'Create, start, and join a Thread',
+          range,
+        },
+        {
+          label: 'AtomicInteger',
+          kind: monaco.languages.CompletionItemKind.Snippet,
+          insertText: 'AtomicInteger ${1:counter} = new AtomicInteger(0);',
+          insertTextRules: monaco.languages.CompletionItemInsertTextRule.InsertAsSnippet,
+          documentation: 'Thread-safe atomic counter',
+          range,
+        },
+        {
+          label: 'ExecutorService (Thread Pool)',
+          kind: monaco.languages.CompletionItemKind.Snippet,
+          insertText:
+            'ExecutorService ${1:pool} = Executors.newFixedThreadPool(${2:2});\n${3}\n${1:pool}.shutdown();',
+          insertTextRules: monaco.languages.CompletionItemInsertTextRule.InsertAsSnippet,
+          documentation: 'Reusable fixed thread pool',
+          range,
+        },
+        {
+          label: 'CompletableFuture.supplyAsync',
+          kind: monaco.languages.CompletionItemKind.Snippet,
+          insertText:
+            'CompletableFuture<${1:String}> ${2:future} = CompletableFuture.supplyAsync(() -> ${3:"value"}, ${4:pool});',
+          insertTextRules: monaco.languages.CompletionItemInsertTextRule.InsertAsSnippet,
+          documentation: 'Run async computation and return CompletableFuture',
+          range,
+        },
+        {
+          label: 'ConcurrentHashMap',
+          kind: monaco.languages.CompletionItemKind.Snippet,
+          insertText: 'Map<${1:String}, ${2:Integer}> ${3:cache} = new ConcurrentHashMap<>();',
+          insertTextRules: monaco.languages.CompletionItemInsertTextRule.InsertAsSnippet,
+          documentation: 'Thread-safe hash map',
+          range,
+        },
       ];
       return { suggestions };
     },
@@ -430,6 +497,7 @@ function buildNewProjectFile(
 }
 
 interface CodeEditorPanelProps {
+  workspaceId: string;
   theme: ThemeMode;
   files: ProjectFile[];
   activeFilePath: string;
@@ -453,6 +521,7 @@ interface CodeEditorPanelProps {
 }
 
 export const CodeEditorPanel: React.FC<CodeEditorPanelProps> = ({
+  workspaceId,
   theme,
   files,
   activeFilePath,
@@ -483,7 +552,7 @@ export const CodeEditorPanel: React.FC<CodeEditorPanelProps> = ({
   onRunTestsRef.current = onRunTests;
   const activeFile = files.find((f) => f.path === activeFilePath) || files[0];
 
-  const [explorerOpen, setExplorerOpen] = useState(true);
+  const [explorerOpen, setExplorerOpen] = useState(false);
   const [collapsedFolders, setCollapsedFolders] = useState<Record<string, boolean>>({});
   const [creatingNew, setCreatingNew] = useState(false);
   const [newFileTemplate, setNewFileTemplate] = useState<FileTemplateKind>('class');
@@ -526,8 +595,12 @@ export const CodeEditorPanel: React.FC<CodeEditorPanelProps> = ({
     setCollapsedFolders(next);
   };
 
+  const prevFocusModeRef = useRef(focusMode);
   useEffect(() => {
-    setExplorerOpen(!focusMode);
+    if (prevFocusModeRef.current !== focusMode) {
+      prevFocusModeRef.current = focusMode;
+      setExplorerOpen(!focusMode);
+    }
   }, [focusMode]);
 
   // Focus editor cleanly when switching file tabs
@@ -626,136 +699,99 @@ export const CodeEditorPanel: React.FC<CodeEditorPanelProps> = ({
         color: 'var(--text-primary)',
       }}
     >
-      {/* File Tabs & Action Toolbar */}
+      {/* Primary Action Toolbar (Always clear & eye-catching) */}
       <div
-        className="h-10 px-2 flex items-center justify-between gap-2 border-b shrink-0"
+        className="min-h-10 px-2.5 py-1.5 flex items-center justify-between gap-2 flex-wrap border-b shrink-0 select-none"
         style={{
           backgroundColor: 'var(--bg-secondary)',
           borderColor: 'var(--border-color)',
         }}
       >
-        <div className="flex items-center gap-1 overflow-x-auto min-w-0">
-          {/* Toggle Project Files Tree (VS Code / IntelliJ Explorer) */}
+        <div className="flex items-center gap-1.5">
           <button
             type="button"
             onClick={() => setExplorerOpen((o) => !o)}
             title={explorerOpen ? 'Hide Project Files' : 'Show Project Files'}
-            className="h-7 px-2 rounded-md border flex items-center gap-1 text-xs font-medium whitespace-nowrap shrink-0 cursor-pointer"
+            className="h-8 px-2.5 rounded-lg border text-xs font-semibold flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer transition-colors"
             style={{
               backgroundColor: explorerOpen ? 'var(--accent-soft)' : 'var(--bg-panel)',
-              borderColor: 'var(--border-color)',
-              color: explorerOpen ? 'var(--accent)' : 'var(--text-secondary)',
+              borderColor: explorerOpen ? 'var(--accent)' : 'var(--border-color)',
+              color: explorerOpen ? 'var(--accent)' : 'var(--text-primary)',
             }}
           >
             <FolderTree className="w-3.5 h-3.5" />
-            <span className="hidden lg:inline">Project</span>
+            <span>Files ({files.length})</span>
           </button>
 
-          {/* Multi-file Tabs */}
-          {files.map((file) => {
-            const isActive = activeFile?.path === file.path;
-            const isDirty = Boolean(dirtyFiles[file.path]);
-            const hasErr = diagnostics.some((d) => d.file === file.name);
-            return (
-              <button
-                key={file.path}
-                type="button"
-                onClick={() => onSelectFile(file.path)}
-                title={file.path}
-                className="h-8 px-2.5 rounded-md flex items-center gap-1.5 text-xs font-mono whitespace-nowrap shrink-0 cursor-pointer transition-colors"
-                style={{
-                  backgroundColor: isActive ? 'var(--bg-panel)' : 'transparent',
-                  color: hasErr
-                    ? 'var(--error)'
-                    : isActive
-                    ? 'var(--text-primary)'
-                    : 'var(--text-secondary)',
-                  border: isActive ? '1px solid var(--border-color)' : '1px solid transparent',
-                }}
-              >
-                {renderFileIcon(file, isActive)}
-                <span>{file.name}</span>
-                {file.readOnly && <Lock className="w-3 h-3 opacity-60" />}
-                {isDirty && (
-                  <span
-                    className="w-1.5 h-1.5 rounded-full shrink-0"
-                    style={{ backgroundColor: 'var(--accent)' }}
-                    title="Unsaved changes"
-                  />
-                )}
-              </button>
-            );
-          })}
-
-          <button
-            type="button"
-            onClick={() => {
-              setExplorerOpen(true);
-              setCreatingNew(true);
-              setCreateError('');
-              setNewFileTemplate(mode === 'sql' ? 'sql' : 'class');
-            }}
-            title="Create new Java / SQL file"
-            className="h-7 w-7 rounded-md flex items-center justify-center shrink-0 cursor-pointer hover:opacity-80"
-            style={{ color: 'var(--accent)' }}
-          >
-            <FilePlus className="w-3.5 h-3.5" />
-          </button>
-        </div>
-
-        {/* Editor Action Buttons */}
-        <div className="flex items-center gap-1.5 shrink-0">
           <button
             type="button"
             onClick={onSave}
             title="Save files (Ctrl/Cmd+S)"
-            className="h-7 px-2 rounded-md border text-xs font-medium flex items-center gap-1 whitespace-nowrap cursor-pointer transition-all duration-100 active:scale-[0.98]"
+            className="h-8 px-2.5 rounded-lg border text-xs font-semibold flex items-center gap-1.5 whitespace-nowrap cursor-pointer transition-all duration-100 active:scale-[0.98]"
             style={{
               backgroundColor: 'var(--bg-panel)',
               borderColor: 'var(--border-color)',
               color: 'var(--text-primary)',
             }}
           >
-            <Save className="w-3.5 h-3.5" />
-            <span className="hidden xl:inline">Save</span>
+            <Save className="w-3.5 h-3.5" style={{ color: 'var(--accent)' }} />
+            <span>Save</span>
           </button>
 
           <button
             type="button"
             onClick={onReset}
             title="Reset starter code"
-            className="h-7 px-2 rounded-md border text-xs font-medium flex items-center gap-1 whitespace-nowrap cursor-pointer transition-all duration-100 active:scale-[0.98]"
-            style={{
-              backgroundColor: 'var(--bg-panel)',
-              borderColor: 'var(--border-color)',
-              color: 'var(--text-secondary)',
-            }}
-          >
-            <RotateCcw className="w-3.5 h-3.5" />
-            <span className="hidden xl:inline">Reset</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={onRunTests}
-            disabled={isBusy}
-            title="Run automated tests (Ctrl/Cmd+Shift+Enter)"
-            className="h-7 px-2.5 rounded-md border text-xs font-semibold flex items-center gap-1.5 whitespace-nowrap cursor-pointer disabled:opacity-50 transition-all duration-100 active:scale-[0.98]"
+            className="h-8 px-2.5 rounded-lg border text-xs font-semibold flex items-center gap-1.5 whitespace-nowrap cursor-pointer transition-all duration-100 active:scale-[0.98]"
             style={{
               backgroundColor: 'var(--bg-panel)',
               borderColor: 'var(--border-color)',
               color: 'var(--text-primary)',
             }}
           >
-            <FlaskConical className="w-3.5 h-3.5" style={{ color: 'var(--accent)' }} />
-            <span>Test</span>
+            <RotateCcw className="w-3.5 h-3.5" style={{ color: 'var(--text-secondary)' }} />
+            <span>Reset</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={onToggleFocusMode}
+            title={focusMode ? 'Exit full editor view' : 'Expand editor view'}
+            className="h-8 px-2.5 rounded-lg border text-xs font-semibold flex items-center gap-1.5 whitespace-nowrap cursor-pointer transition-all duration-100 active:scale-[0.98]"
+            style={{
+              backgroundColor: focusMode ? 'var(--accent-soft)' : 'var(--bg-panel)',
+              borderColor: focusMode ? 'var(--accent)' : 'var(--border-color)',
+              color: focusMode ? 'var(--accent)' : 'var(--text-primary)',
+            }}
+          >
+            {focusMode ? <Minimize2 className="w-3.5 h-3.5" /> : <Maximize2 className="w-3.5 h-3.5" />}
+            <span>{focusMode ? 'Compress' : 'Expand'}</span>
+          </button>
+        </div>
+
+        {/* High-Visibility Execution Buttons */}
+        <div className="flex items-center gap-2 shrink-0">
+          <button
+            type="button"
+            onClick={onRunTests}
+            disabled={isBusy}
+            title="Run automated tests (Ctrl/Cmd+Shift+Enter)"
+            className="h-8 px-3 rounded-lg border-[1.5px] text-xs font-bold flex items-center gap-1.5 whitespace-nowrap cursor-pointer disabled:opacity-50 transition-all duration-100 hover:brightness-110 active:scale-[0.98]"
+            style={{
+              backgroundColor: 'var(--success-soft)',
+              borderColor: 'var(--success)',
+              color: 'var(--success)',
+            }}
+          >
+            <FlaskConical className="w-3.5 h-3.5" />
+            <span>Run Tests</span>
           </button>
 
           {mode === 'spring-boot' && serverRunning && (
             <button
               type="button"
               onClick={onStopServer}
-              className="h-7 px-2.5 rounded-md border text-xs font-semibold flex items-center gap-1 whitespace-nowrap cursor-pointer transition-all duration-100 active:scale-[0.98]"
+              className="h-8 px-3 rounded-lg border-[1.5px] text-xs font-bold flex items-center gap-1.5 whitespace-nowrap cursor-pointer transition-all duration-100 active:scale-[0.98]"
               style={{
                 backgroundColor: 'var(--error-soft)',
                 borderColor: 'var(--error)',
@@ -769,26 +805,14 @@ export const CodeEditorPanel: React.FC<CodeEditorPanelProps> = ({
 
           <button
             type="button"
-            onClick={onToggleFocusMode}
-            title={focusMode ? 'Compress code view (restore panels)' : 'Expand code view (compress panels)'}
-            className="h-7 px-2 rounded-md border text-xs font-medium flex items-center gap-1 whitespace-nowrap cursor-pointer transition-all duration-100 active:scale-[0.98]"
-            style={{
-              backgroundColor: focusMode ? 'var(--accent-soft)' : 'var(--bg-panel)',
-              borderColor: 'var(--border-color)',
-              color: focusMode ? 'var(--accent)' : 'var(--text-secondary)',
-            }}
-          >
-            {focusMode ? <Minimize2 className="w-3.5 h-3.5" /> : <Maximize2 className="w-3.5 h-3.5" />}
-            <span className="hidden xl:inline">{focusMode ? 'Compress' : 'Expand'}</span>
-          </button>
-
-          <button
-            type="button"
             onClick={onRun}
             disabled={isBusy}
             title="Run / Compile (Ctrl/Cmd+Enter)"
-            className="h-7 px-3 rounded-md text-xs font-semibold text-white flex items-center gap-1.5 whitespace-nowrap cursor-pointer disabled:opacity-50 transition-all duration-100 active:scale-[0.98] hover:brightness-110"
-            style={{ backgroundColor: 'var(--accent)' }}
+            className="h-8 px-3.5 rounded-lg text-xs font-bold flex items-center gap-1.5 whitespace-nowrap cursor-pointer disabled:opacity-50 transition-all duration-100 active:scale-[0.98] hover:brightness-110 shadow-sm"
+            style={{
+              backgroundColor: 'var(--accent)',
+              color: 'var(--on-accent)',
+            }}
           >
             <Play className="w-3.5 h-3.5 fill-current" />
             <span>
@@ -798,10 +822,74 @@ export const CodeEditorPanel: React.FC<CodeEditorPanelProps> = ({
                   : 'Run Backend'
                 : mode === 'sql'
                 ? 'Run SQL'
-                : 'Run'}
+                : 'Run Code'}
             </span>
           </button>
         </div>
+      </div>
+
+      {/* File Tabs Bar */}
+      <div
+        className="h-9 px-2 flex items-center gap-1 overflow-x-auto border-b shrink-0 select-none"
+        style={{
+          backgroundColor: 'var(--bg-panel)',
+          borderColor: 'var(--border-color)',
+        }}
+      >
+        {files.map((file) => {
+          const isActive = activeFile?.path === file.path;
+          const isDirty = Boolean(dirtyFiles[file.path]);
+          const hasErr = diagnostics.some((d) => d.file === file.name);
+          return (
+            <button
+              key={file.path}
+              type="button"
+              onClick={() => onSelectFile(file.path)}
+              title={file.path}
+              className="h-7 px-2.5 rounded-md flex items-center gap-1.5 text-xs font-mono whitespace-nowrap shrink-0 cursor-pointer transition-colors"
+              style={{
+                backgroundColor: isActive ? 'var(--accent-soft)' : 'transparent',
+                color: hasErr
+                  ? 'var(--error)'
+                  : isActive
+                  ? 'var(--accent)'
+                  : 'var(--text-secondary)',
+                border: isActive ? '1px solid var(--accent)' : '1px solid transparent',
+              }}
+            >
+              {renderFileIcon(file, isActive)}
+              <span>{file.name}</span>
+              {file.readOnly && <Lock className="w-3 h-3 opacity-60" />}
+              {isDirty && (
+                <span
+                  className="w-1.5 h-1.5 rounded-full shrink-0"
+                  style={{ backgroundColor: 'var(--accent)' }}
+                  title="Unsaved changes"
+                />
+              )}
+            </button>
+          );
+        })}
+
+        <button
+          type="button"
+          onClick={() => {
+            setExplorerOpen(true);
+            setCreatingNew(true);
+            setCreateError('');
+            setNewFileTemplate(mode === 'sql' ? 'sql' : 'class');
+          }}
+          title="Create new Java / SQL file"
+          className="h-7 px-2 rounded-md border flex items-center gap-1 text-[11px] font-semibold shrink-0 cursor-pointer hover:brightness-110"
+          style={{
+            backgroundColor: 'var(--bg-secondary)',
+            borderColor: 'var(--border-color)',
+            color: 'var(--accent)',
+          }}
+        >
+          <FilePlus className="w-3.5 h-3.5" />
+          <span>New File</span>
+        </button>
       </div>
 
       {/* Main Split: IntelliJ / VS Code Project Explorer + Monaco Editor */}
@@ -809,7 +897,7 @@ export const CodeEditorPanel: React.FC<CodeEditorPanelProps> = ({
         {explorerOpen && (
           <aside
             aria-label="Project File Explorer"
-            className="w-52 shrink-0 border-r flex flex-col overflow-hidden"
+            className="w-52 shrink-0 border-r flex flex-col overflow-hidden select-none"
             style={{
               backgroundColor: 'var(--bg-secondary)',
               borderColor: 'var(--border-color)',
@@ -946,8 +1034,8 @@ export const CodeEditorPanel: React.FC<CodeEditorPanelProps> = ({
 
                 <button
                   type="submit"
-                  className="w-full py-1 rounded text-[11.5px] font-semibold text-white cursor-pointer"
-                  style={{ backgroundColor: 'var(--accent)' }}
+                  className="w-full py-1 rounded text-[11.5px] font-semibold cursor-pointer"
+                  style={{ backgroundColor: 'var(--accent)', color: 'var(--on-accent)' }}
                 >
                   Create File
                 </button>
@@ -1121,62 +1209,103 @@ export const CodeEditorPanel: React.FC<CodeEditorPanelProps> = ({
 
         {/* Monaco Editor Canvas */}
         <div
-          className="flex-1 min-w-0 h-full relative"
-          onMouseDown={() => {
-            editorRef.current?.focus();
-          }}
+          className={`flex-1 min-w-0 h-full relative flex flex-col ${
+            activeFile?.readOnly ? 'javalab-editor-readonly' : ''
+          }`}
         >
-          {activeFile && (
-            <Editor
-              height="100%"
-              path={activeFile.path}
-              language={mapLanguage(activeFile.language)}
-              value={activeFile.content}
-              theme={theme === 'dark' ? 'javalab-dark' : 'javalab-light'}
-              beforeMount={registerMonacoEnhancements}
-              onMount={(editor) => {
-                editorRef.current = editor;
-                editor.addCommand(monaco.KeyMod.CtrlCmd | monaco.KeyCode.KeyS, () => {
-                  onSaveRef.current();
-                });
-                editor.addCommand(monaco.KeyMod.CtrlCmd | monaco.KeyCode.Enter, () => {
-                  onRunRef.current();
-                });
-                editor.addCommand(
-                  monaco.KeyMod.CtrlCmd | monaco.KeyMod.Shift | monaco.KeyCode.Enter,
-                  () => {
-                    onRunTestsRef.current();
-                  }
-                );
-                editor.focus();
+          {activeFile?.readOnly && (
+            <div
+              className="px-3 py-1 border-b text-[11px] font-medium flex items-center gap-1.5 shrink-0 select-none"
+              style={{
+                backgroundColor: 'var(--bg-secondary)',
+                borderColor: 'var(--border-color)',
+                color: 'var(--text-secondary)',
               }}
-              onChange={(val) => {
-                if (!activeFile.readOnly && val !== undefined) {
-                  onChangeFile(activeFile.path, val);
-                }
-              }}
-              options={{
-                readOnly: Boolean(activeFile.readOnly),
-                fontFamily: "'JetBrains Mono', monospace",
-                fontSize: 13.5,
-                lineHeight: 22,
-                minimap: { enabled: false },
-                scrollBeyondLastLine: false,
-                automaticLayout: true,
-                tabSize: 4,
-                insertSpaces: true,
-                autoIndent: 'full',
-                smoothScrolling: true,
-                padding: { top: 12, bottom: 12 },
-                renderLineHighlight: 'all',
-                cursorStyle: 'line',
-                cursorWidth: 2,
-                cursorBlinking: 'blink',
-                cursorSmoothCaretAnimation: 'on',
-                quickSuggestions: true,
-              }}
-            />
+            >
+              <Lock className="w-3 h-3 shrink-0" />
+              <span>Read-only reference file — choose an editable tab above to write code.</span>
+            </div>
           )}
+          <div className="flex-1 min-h-0 relative">
+            {activeFile && (
+              <Editor
+                key={`${workspaceId}::${activeFile.path}`}
+                height="100%"
+                path={`javalab://${workspaceId}/${activeFile.path}`}
+                language={mapLanguage(activeFile.language)}
+                value={activeFile.content}
+                theme={theme === 'dark' ? 'javalab-dark' : 'javalab-light'}
+                beforeMount={registerMonacoEnhancements}
+                onMount={(editor) => {
+                  editorRef.current = editor;
+                  editor.addCommand(monaco.KeyMod.CtrlCmd | monaco.KeyCode.KeyS, () => {
+                    onSaveRef.current();
+                  });
+                  editor.addCommand(monaco.KeyMod.CtrlCmd | monaco.KeyCode.Enter, () => {
+                    onRunRef.current();
+                  });
+                  editor.addCommand(
+                    monaco.KeyMod.CtrlCmd | monaco.KeyMod.Shift | monaco.KeyCode.Enter,
+                    () => {
+                      onRunTestsRef.current();
+                    }
+                  );
+                  const model = editor.getModel();
+                  if (model) {
+                    const fileDiags = diagnostics.filter((d) => d.file === activeFile.name);
+                    const markers: monaco.editor.IMarkerData[] = fileDiags.map((d) => ({
+                      severity:
+                        d.severity === 'error'
+                          ? monaco.MarkerSeverity.Error
+                          : monaco.MarkerSeverity.Warning,
+                      message: d.message + (d.suggestion ? ` — ${d.suggestion}` : ''),
+                      startLineNumber: Math.max(1, d.line),
+                      startColumn: Math.max(1, d.column),
+                      endLineNumber: Math.max(1, d.line),
+                      endColumn: Math.max(2, d.column + 8),
+                    }));
+                    monaco.editor.setModelMarkers(model, 'javalab', markers);
+                  }
+                  if (!activeFile.readOnly) {
+                    editor.focus();
+                  }
+                }}
+                onChange={(val) => {
+                  if (activeFile.readOnly || val === undefined) return;
+                  const modelUri = editorRef.current?.getModel()?.uri?.toString() || '';
+                  const expectedUri = `javalab://${workspaceId}/${activeFile.path}`;
+                  if (modelUri && modelUri !== expectedUri && !modelUri.endsWith('/' + activeFile.path)) {
+                    return;
+                  }
+                  onChangeFile(activeFile.path, val);
+                }}
+                options={{
+                  readOnly: Boolean(activeFile.readOnly),
+                  domReadOnly: Boolean(activeFile.readOnly),
+                  readOnlyMessage: {
+                    value: 'This reference file is read-only. Switch to an editable file tab to write code.',
+                  },
+                  fontFamily: "'JetBrains Mono', monospace",
+                  fontSize: 13.5,
+                  lineHeight: 22,
+                  minimap: { enabled: false },
+                  scrollBeyondLastLine: false,
+                  automaticLayout: true,
+                  tabSize: 4,
+                  insertSpaces: true,
+                  autoIndent: 'full',
+                  smoothScrolling: true,
+                  padding: { top: 12, bottom: 12 },
+                  renderLineHighlight: 'all',
+                  cursorStyle: 'line',
+                  cursorWidth: 2,
+                  cursorBlinking: 'blink',
+                  cursorSmoothCaretAnimation: 'off',
+                  quickSuggestions: true,
+                }}
+              />
+            )}
+          </div>
         </div>
       </div>
     </section>

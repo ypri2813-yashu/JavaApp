@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Sun, Moon, Flame, Award, ChevronDown, User } from 'lucide-react';
+import { Sun, Moon, Flame, Award, ChevronDown, Terminal } from 'lucide-react';
 import type { NavSection, ThemeMode, UserProgress } from '../types/ide';
 
 interface TopNavProps {
@@ -41,7 +41,7 @@ export const TopNav: React.FC<TopNavProps> = ({
       <button
         type="button"
         onClick={() => onNavigate('workspace')}
-        className="flex items-center gap-2.5 whitespace-nowrap shrink-0 focus-visible:outline-2 focus-visible:outline-offset-2 rounded-md"
+        className="flex items-center gap-2.5 whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 rounded-md"
         style={{ outlineColor: 'var(--accent)' }}
       >
         <svg
@@ -73,8 +73,8 @@ export const TopNav: React.FC<TopNavProps> = ({
         <span className="text-[15px] font-bold tracking-tight">JAVA LAB</span>
       </button>
 
-      {/* Zone 2: Primary Navigation Links */}
-      <nav aria-label="Primary navigation" className="hidden md:flex items-center gap-6">
+      {/* Zone 2: Primary Navigation Links (Always visible & eye-catching) */}
+      <nav aria-label="Primary navigation" className="flex items-center gap-1.5 overflow-x-auto">
         {navItems.map((item) => {
           const isActive = activeNav === item.id;
           return (
@@ -82,18 +82,14 @@ export const TopNav: React.FC<TopNavProps> = ({
               key={item.id}
               type="button"
               onClick={() => onNavigate(item.id)}
-              className="relative py-3.5 text-[13.5px] font-medium whitespace-nowrap shrink-0 transition-colors duration-150 cursor-pointer"
+              className="h-8 px-3 rounded-lg border text-xs font-semibold whitespace-nowrap shrink-0 transition-all duration-150 cursor-pointer hover:brightness-110"
               style={{
-                color: isActive ? 'var(--accent)' : 'var(--text-secondary)',
+                backgroundColor: isActive ? 'var(--accent)' : 'var(--bg-secondary)',
+                borderColor: isActive ? 'var(--accent)' : 'var(--border-color)',
+                color: isActive ? 'var(--on-accent)' : 'var(--text-primary)',
               }}
             >
               {item.label}
-              {isActive && (
-                <span
-                  className="absolute bottom-0 left-0 right-0 h-[2px] rounded-full"
-                  style={{ backgroundColor: 'var(--accent)' }}
-                />
-              )}
             </button>
           );
         })}
@@ -121,7 +117,7 @@ export const TopNav: React.FC<TopNavProps> = ({
           onClick={onToggleTheme}
           aria-label={`Switch to ${theme === 'dark' ? 'light' : 'dark'} mode`}
           title={`Switch to ${theme === 'dark' ? 'light' : 'dark'} mode`}
-          className="h-8 px-2.5 rounded-lg border flex items-center gap-1.5 text-xs font-medium whitespace-nowrap shrink-0 transition-colors duration-150 cursor-pointer"
+          className="h-8 px-2.5 rounded-lg border flex items-center gap-1.5 text-xs font-semibold whitespace-nowrap shrink-0 transition-all duration-150 cursor-pointer hover:brightness-110"
           style={{
             backgroundColor: 'var(--bg-secondary)',
             borderColor: 'var(--border-color)',
@@ -131,12 +127,12 @@ export const TopNav: React.FC<TopNavProps> = ({
           {theme === 'dark' ? (
             <>
               <Sun className="w-3.5 h-3.5" style={{ color: 'var(--warning)' }} />
-              <span className="hidden lg:inline">Light</span>
+              <span className="hidden sm:inline">Light</span>
             </>
           ) : (
             <>
               <Moon className="w-3.5 h-3.5" style={{ color: 'var(--accent)' }} />
-              <span className="hidden lg:inline">Dark</span>
+              <span className="hidden sm:inline">Dark</span>
             </>
           )}
         </button>
@@ -153,7 +149,7 @@ export const TopNav: React.FC<TopNavProps> = ({
         >
           {!imgError ? (
             <img
-              src="/src/assets/images/avatar_developer_profile_1796986667385.jpg"
+              src="/src/assets/images/techy_developer_icon_1797161934403.jpg"
               alt={progress.learnerName}
               referrerPolicy="no-referrer"
               onError={() => setImgError(true)}
@@ -164,7 +160,7 @@ export const TopNav: React.FC<TopNavProps> = ({
               className="w-6 h-6 rounded-md flex items-center justify-center shrink-0"
               style={{ backgroundColor: 'var(--accent-soft)', color: 'var(--accent)' }}
             >
-              <User className="w-3.5 h-3.5" />
+              <Terminal className="w-3.5 h-3.5" />
             </span>
           )}
           <span className="max-w-[96px] truncate">{progress.learnerName}</span>

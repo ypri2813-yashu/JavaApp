@@ -16,7 +16,9 @@ import {
   Copy,
   Check,
   ArrowRight,
+  GitBranch,
 } from 'lucide-react';
+import { ApiFlowChart } from './ApiFlowChart';
 import type {
   DiagnosticItem,
   LessonItem,
@@ -40,6 +42,7 @@ interface InstructionsPanelProps {
   onRunTests: () => void;
   onToggleComplete?: () => void;
   onCollapse: () => void;
+  onOpenFlowModal?: () => void;
   isRunningTests: boolean;
 }
 
@@ -59,6 +62,7 @@ export const InstructionsPanel: React.FC<InstructionsPanelProps> = ({
   onRunTests,
   onToggleComplete,
   onCollapse,
+  onOpenFlowModal,
   isRunningTests,
 }) => {
   const [activeTab, setActiveTab] = useState<'guide' | 'tests' | 'quiz'>('guide');
@@ -224,20 +228,59 @@ export const InstructionsPanel: React.FC<InstructionsPanelProps> = ({
 
             <div className="border-t" style={{ borderColor: 'var(--border-color)' }} />
 
-            {/* 1. Simple Idea */}
-            <div className="space-y-1.5">
+            {/* 1. Easy Kid-Friendly Idea + Real-Life Example */}
+            <div className="space-y-2.5">
               <h2 className="text-xs font-bold uppercase tracking-wide" style={{ color: 'var(--accent)' }}>
-                1. Simple Idea — {lesson.conceptTitle}
+                1. Easy Idea — {lesson.conceptTitle}
               </h2>
               <p style={{ color: 'var(--text-primary)' }}>{lesson.conceptExplanation}</p>
+
+              <div
+                className="p-3 rounded-lg border space-y-1"
+                style={{
+                  backgroundColor: 'var(--bg-secondary)',
+                  borderColor: 'var(--border-color)',
+                }}
+              >
+                <div className="flex items-center gap-1.5 text-xs font-bold" style={{ color: 'var(--text-primary)' }}>
+                  <BookOpen className="w-3.5 h-3.5" style={{ color: 'var(--accent)' }} />
+                  <span>Real-Life Picture</span>
+                </div>
+                <p className="text-[12.5px]" style={{ color: 'var(--text-secondary)' }}>
+                  {lesson.analogy}
+                </p>
+                <p className="text-[12px] pt-1" style={{ color: 'var(--text-secondary)' }}>
+                  <strong style={{ color: 'var(--text-primary)' }}>Why it helps: </strong>
+                  {lesson.whyItMatters}
+                </p>
+              </div>
             </div>
 
-            {/* 2. Highlighted Code Guide */}
+            {/* 2. Step-by-Step Flow Before You Code */}
+            <div className="space-y-2">
+              <div className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wide" style={{ color: 'var(--accent)' }}>
+                <GitBranch className="w-3.5 h-3.5" />
+                <span>2. Step-by-Step Flow (Before You Code)</span>
+              </div>
+              <ApiFlowChart
+                compact
+                defaultKind={
+                  lesson.id.includes('ai-connect') || lesson.previewAppId === 'ai-assistant'
+                    ? 'connect-api'
+                    : lesson.mode === 'java'
+                      ? 'java-core'
+                      : 'rest-api'
+                }
+                onOpenFullChart={onOpenFlowModal}
+              />
+            </div>
+
+            {/* 3. Code Pieces Explained */}
             {lesson.codeWalkthrough && lesson.codeWalkthrough.length > 0 && (
               <div className="space-y-2.5">
                 <div className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wide" style={{ color: 'var(--accent)' }}>
                   <Code2 className="w-3.5 h-3.5" />
-                  <span>2. Code Guide — How &amp; Why Each Part Works</span>
+                  <span>3. Code Pieces Explained</span>
                 </div>
 
                 <div className="space-y-2.5">
@@ -303,22 +346,6 @@ export const InstructionsPanel: React.FC<InstructionsPanelProps> = ({
               </div>
             )}
 
-            {/* 3. Why It Matters */}
-            <div
-              className="p-3 rounded-lg border space-y-1"
-              style={{
-                backgroundColor: 'var(--bg-secondary)',
-                borderColor: 'var(--border-color)',
-              }}
-            >
-              <div className="text-xs font-bold" style={{ color: 'var(--text-primary)' }}>
-                Why real apps use this
-              </div>
-              <p className="text-[12.5px]" style={{ color: 'var(--text-secondary)' }}>
-                {lesson.whyItMatters}
-              </p>
-            </div>
-
             {/* 3b. Why Java Uses Separate Model / DTO Classes (vs FastAPI raw JSON) */}
             {lesson.whySeparateClass && (
               <div
@@ -363,26 +390,10 @@ export const InstructionsPanel: React.FC<InstructionsPanelProps> = ({
               </div>
             )}
 
-            {/* 4. Everyday Example */}
-            <div className="space-y-1">
-              <div
-                className="flex items-center gap-1.5 text-xs font-bold"
-                style={{ color: 'var(--text-primary)' }}
-              >
-                <BookOpen className="w-3.5 h-3.5" style={{ color: 'var(--accent)' }} />
-                <span>Everyday Example</span>
-              </div>
-              <p className="text-[13px]" style={{ color: 'var(--text-secondary)' }}>
-                {lesson.analogy}
-              </p>
-            </div>
-
-            <div className="border-t" style={{ borderColor: 'var(--border-color)' }} />
-
-            {/* 5. Your Task */}
+            {/* 4. Your Task */}
             <div className="space-y-2.5">
               <h2 className="text-sm font-bold" style={{ color: 'var(--text-primary)' }}>
-                Your Turn to Code
+                4. Your Turn to Code
               </h2>
               <p>{lesson.taskDescription}</p>
 
@@ -497,6 +508,18 @@ export const InstructionsPanel: React.FC<InstructionsPanelProps> = ({
             <div className="border-t" style={{ borderColor: 'var(--border-color)' }} />
 
             <p>{project.description}</p>
+
+            <div className="space-y-2">
+              <div className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wide" style={{ color: 'var(--accent)' }}>
+                <GitBranch className="w-3.5 h-3.5" />
+                <span>Step-by-Step Flow (Before You Code)</span>
+              </div>
+              <ApiFlowChart
+                compact
+                defaultKind="rest-api"
+                onOpenFullChart={onOpenFlowModal}
+              />
+            </div>
 
             {project.codeWalkthrough && project.codeWalkthrough.length > 0 && (
               <div className="space-y-2.5">
@@ -637,8 +660,8 @@ export const InstructionsPanel: React.FC<InstructionsPanelProps> = ({
                 type="button"
                 onClick={onRunTests}
                 disabled={isRunningTests}
-                className="px-3 py-1.5 rounded-lg text-xs font-semibold text-white whitespace-nowrap cursor-pointer disabled:opacity-50"
-                style={{ backgroundColor: 'var(--accent)' }}
+                className="px-3 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap cursor-pointer disabled:opacity-50"
+                style={{ backgroundColor: 'var(--accent)', color: 'var(--on-accent)' }}
               >
                 {isRunningTests ? 'Testing...' : 'Run Tests'}
               </button>
@@ -660,8 +683,8 @@ export const InstructionsPanel: React.FC<InstructionsPanelProps> = ({
                   <button
                     type="button"
                     onClick={onNext}
-                    className="px-2.5 py-1 rounded text-white font-semibold inline-flex items-center gap-1 cursor-pointer shrink-0"
-                    style={{ backgroundColor: 'var(--success)' }}
+                    className="px-2.5 py-1 rounded font-semibold inline-flex items-center gap-1 cursor-pointer shrink-0"
+                    style={{ backgroundColor: 'var(--success)', color: 'var(--on-accent)' }}
                   >
                     <span>Next Lesson</span>
                     <ArrowRight className="w-3.5 h-3.5" />
@@ -820,8 +843,8 @@ export const InstructionsPanel: React.FC<InstructionsPanelProps> = ({
               type="button"
               disabled={selectedOption === null}
               onClick={handleCheckQuiz}
-              className="px-4 py-2 rounded-lg text-xs font-semibold text-white cursor-pointer disabled:opacity-40"
-              style={{ backgroundColor: 'var(--accent)' }}
+              className="px-4 py-2 rounded-lg text-xs font-semibold cursor-pointer disabled:opacity-40"
+              style={{ backgroundColor: 'var(--accent)', color: 'var(--on-accent)' }}
             >
               Check Answer
             </button>

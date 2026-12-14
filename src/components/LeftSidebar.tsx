@@ -18,6 +18,7 @@ import {
   Wrench,
   ChevronsDownUp,
   ChevronsUpDown,
+  Cpu,
 } from 'lucide-react';
 import { ALL_LESSONS, LEVELS_META } from '../data/curriculum';
 import { PROJECTS } from '../data/projects';
@@ -49,6 +50,7 @@ const LEVEL_ICONS: Record<
   'level-6': Database,
   'level-7': ShieldCheck,
   'crud-practice': Wrench,
+  concurrency: Cpu,
   projects: FolderGit2,
 };
 
@@ -66,8 +68,9 @@ export const LeftSidebar: React.FC<LeftSidebarProps> = ({
 }) => {
   const [expandedModules, setExpandedModules] = useState<Record<string, boolean>>({
     'level-1': true,
+    'level-3': true,
     'level-5': true,
-    'crud-practice': true,
+    concurrency: true,
     projects: true,
   });
 

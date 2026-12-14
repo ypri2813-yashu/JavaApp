@@ -191,7 +191,7 @@ public class EchoController {
     previewAppId: 'http-inspector',
     conceptTitle: 'Testing Your API Like a Pro with Postman',
     conceptExplanation:
-      'Before building a full website, backend developers open a tool like Postman to fire real requests at their API. Every request has four simple parts: URL & Query Params (`?env=prod`), Headers (`X-Api-Key` or `Authorization: Bearer ...`), Body (`JSON` for text or `form-data` for files), and the Response (Status Code + JSON + Headers).',
+      'Before building a whole website, programmers use a tool called Postman to test their API. You simply pick an action (GET or POST), type a web address, add any extra settings or notes, and hit Send to see what your Java backend replies.',
     whyItMatters:
       'Testing in Postman (or the Postman Workbench right here on your right!) lets you prove your Java API works 100% before connecting any frontend.',
     analogy:
@@ -956,7 +956,7 @@ public class StudentController {
     previewAppId: 'multipart-files',
     conceptTitle: 'Uploading Files (multipart/form-data) & Fetching Them Back',
     conceptExplanation:
-      'JSON is great for simple words and numbers, like a name or price. But photos, PDFs, and text files are raw file bytes, not plain JSON text. Sending and fetching real files takes two clean steps: (1) Upload using `multipart/form-data` where one pocket holds the file (`MultipartFile`) and another holds text (`@RequestParam`). (2) Fetch/Retrieve using `GET /api/files` for the fast file list and `GET /api/files/{id}/download` (`ResponseEntity<byte[]>`) to bring back the exact file bytes.',
+      'JSON is great for words and numbers, like a name or age. But photos and PDFs are real files, not plain words! To upload a file, the browser uses a box with pockets called `multipart/form-data`—one pocket holds the file (`MultipartFile`), and one holds a note. To bring the file back later, `GET /api/files/{id}/download` hands back the exact file!',
     whyItMatters:
       'Every real backend needs file uploads and downloads—profile pictures, resumes, homework PDFs, or invoices. Splitting upload, listing, and download keeps your API fast and clean.',
     analogy:
@@ -1156,7 +1156,7 @@ public class FileController {
     previewAppId: 'http-inspector',
     conceptTitle: 'One Central Error Catcher for All Controllers',
     conceptExplanation:
-      'If 10 controllers each write `try/catch` blocks, your code gets messy fast. Instead, Spring lets you create ONE `@RestControllerAdvice` class with `@ExceptionHandler` methods. Whenever any controller throws `ResourceNotFoundException`, Spring catches it automatically and sends back a neat JSON error message with HTTP 404.',
+      'Writing error checks in every single file makes your code messy. Instead, Spring lets you make ONE helper class with `@RestControllerAdvice`. Whenever any part of your app says "Item not found!", this one helper catches it and sends a polite, clear message back to the user.',
     whyItMatters:
       'Clean, predictable error JSON makes frontends and mobile apps much easier to build because every error follows the exact same shape.',
     analogy:
@@ -1278,7 +1278,7 @@ public class GlobalExceptionHandler {
     previewAppId: 'http-inspector',
     conceptTitle: 'Why Browsers Block Cross-Origin Calls (and How @CrossOrigin Fixes It)',
     conceptExplanation:
-      'In real projects, your frontend runs on one port (like `http://localhost:5173`) and your Java backend runs on another (`http://localhost:8080`). For safety, web browsers block `fetch()` calls between different ports unless the backend sends back an `Access-Control-Allow-Origin` header. In Spring Boot, adding `@CrossOrigin` adds that header automatically! You can also customize your port or database URL inside `application.properties`.',
+      'Your website screen and your Java server usually live at two different web addresses (like port `5173` and port `8080`). For safety, web browsers block them from talking unless the server says "Yes, that website is my friend!" Adding `@CrossOrigin` puts your website on the friend list.',
     whyItMatters:
       'Almost every beginner hits a "CORS policy blocked" error the very first time their React frontend tries to talk to Spring Boot. Knowing `@CrossOrigin` solves it in one line.',
     analogy:
@@ -1491,7 +1491,7 @@ CREATE TABLE IF NOT EXISTS students (
     previewAppId: 'students',
     conceptTitle: 'Connecting Spring Data JPA to MySQL',
     conceptExplanation:
-      'Spring Data JPA connects your `@Entity` Java class directly to a MySQL table. Using `application.properties`, Spring hooks up to MySQL (`jdbc:mysql://localhost:3306/javalab_db`), and `JpaRepository<Student, Long>` gives you `findAll()`, `save()`, and `deleteById()` without writing SQL.',
+      'Spring Data JPA connects your Java class straight to a MySQL table. Once you plug in your MySQL info inside `application.properties`, `JpaRepository` gives you free buttons like `findAll()`, `save()`, and `deleteById()` so you do not have to write SQL by hand.',
     whyItMatters:
       'You do not need to write manual MySQL `INSERT` or `SELECT` code for everyday CRUD—Spring Data JPA generates the MySQL queries for you.',
     analogy:
@@ -1682,7 +1682,7 @@ public class StudentController {
     previewAppId: 'http-inspector',
     conceptTitle: 'Linking Two MySQL Tables with a Foreign Key',
     conceptExplanation:
-      'In a real database, you never copy a student’s name and email into every course enrollment row—if their email changes, you would have to update 20 places! Instead, the `enrollments` table stores a `studentId` (a Foreign Key) pointing back to `students.id`. One student can have many enrollments (`@OneToMany` / `@ManyToOne`).',
+      'Imagine copying a student’s home address onto 20 different school slips—if they move, you have to fix 20 slips! Instead, each enrollment slip just stores one number: `studentId`. That number links two tables cleanly without repeating data.',
     whyItMatters:
       'Every real app connects tables—Users -> Orders, Students -> Enrollments, Authors -> Books. Understanding foreign keys keeps your database clean and bug-free.',
     analogy:

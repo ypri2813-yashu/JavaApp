@@ -1,12 +1,14 @@
 import { CURRICULUM_PART_1 } from './curriculumPart1';
 import { CURRICULUM_PART_2 } from './curriculumPart2';
 import { CRUD_AND_AI_LESSONS } from './crudExercises';
+import { CONCURRENCY_LESSONS } from './concurrencyCurriculum';
 import type { LessonItem, SidebarCategory } from '../types/ide';
 
 export const ALL_LESSONS: LessonItem[] = [
   ...CURRICULUM_PART_1,
   ...CURRICULUM_PART_2,
   ...CRUD_AND_AI_LESSONS,
+  ...CONCURRENCY_LESSONS,
 ];
 
 export interface LevelMeta {
@@ -36,8 +38,8 @@ export const LEVELS_META: LevelMeta[] = [
     id: 'level-3',
     number: 3,
     title: 'Intermediate Java',
-    subtitle: 'Collections, exception handling, files, lambdas & streams',
-    topics: ['ArrayList, HashMap & HashSet', 'Exceptions & File I/O', 'Generics, Lambdas & Streams'],
+    subtitle: 'Collections Framework (List, Map, Set, Queue, TreeMap, Comparator), exceptions & streams',
+    topics: ['ArrayList, HashMap & HashSet', 'Queue, Stack & TreeMap', 'Comparable & Comparator Sorting', 'Exceptions, File I/O & Streams'],
   },
   {
     id: 'level-4',
@@ -73,6 +75,13 @@ export const LEVELS_META: LevelMeta[] = [
     title: 'CRUD Drills & AI API',
     subtitle: '10 CRUD drills + Gemini AI backend + real multipart file storage',
     topics: ['CRUD Basics (1-3)', 'Layers, DTOs & Validation (4-6)', 'MySQL, JPA & Pagination (7-10)', 'AI API & Multipart Files'],
+  },
+  {
+    id: 'concurrency',
+    number: 9,
+    title: 'Multithreading & Concurrency',
+    subtitle: 'Threads, Runnable, synchronized, AtomicInteger, ExecutorService & CompletableFuture',
+    topics: ['Thread & Runnable Basics', 'Thread Safety & AtomicInteger', 'Thread Pools & CompletableFuture'],
   },
 ];
 
@@ -119,5 +128,11 @@ export const BADGES: BadgeDef[] = [
     title: 'Concept Mastery',
     description: 'Answered 5 lesson knowledge checks accurately.',
     conditionText: 'Pass 5 quizzes',
+  },
+  {
+    id: 'concurrency-builder',
+    title: 'Parallel Thinker',
+    description: 'Completed all Multithreading & Concurrency lessons safely.',
+    conditionText: 'Complete Multithreading & Concurrency',
   },
 ];
