@@ -880,7 +880,7 @@ async function createServer() {
     return res.status(status).json(body);
   });
 
-  const isProd = process.env.NODE_ENV === 'production';
+  const isProd = process.env.NODE_ENV === 'production' || Boolean(process.env.K_SERVICE);
   if (!isProd) {
     const { createServer: createViteServer } = await import('vite');
     const vite = await createViteServer({

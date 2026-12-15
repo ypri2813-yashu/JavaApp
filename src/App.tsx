@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { BookOpen, Globe, GitBranch, X, CheckCircle2, AlertCircle, Info } from 'lucide-react';
+import { BookOpen, Globe, GitBranch, Terminal as TerminalIcon, X, CheckCircle2, Circle, AlertCircle, Info } from 'lucide-react';
 import { TopNav } from './components/TopNav';
 import { LeftSidebar } from './components/LeftSidebar';
 import { InstructionsPanel } from './components/InstructionsPanel';
@@ -90,7 +90,7 @@ export default function App() {
   const [instructionsCollapsed, setInstructionsCollapsed] = useState(true);
   const [previewCollapsed, setPreviewCollapsed] = useState(true);
   const [flowModalOpen, setFlowModalOpen] = useState(false);
-  const [terminalCollapsed, setTerminalCollapsed] = useState(false);
+  const [terminalCollapsed, setTerminalCollapsed] = useState(true);
   const [terminalExpanded, setTerminalExpanded] = useState(false);
   const [focusMode, setFocusMode] = useState(false);
   const preFocusRef = useRef<{
@@ -122,6 +122,31 @@ export default function App() {
     message: string;
   } | null>(null);
   const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const [tutorialHoverPos, setTutorialHoverPos] = useState<{ top: number; left: number } | null>(null);
+  const tutorialHoverTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const openTutorialFlyout = useCallback((el: HTMLElement) => {
+    if (tutorialHoverTimerRef.current) {
+      clearTimeout(tutorialHoverTimerRef.current);
+      tutorialHoverTimerRef.current = null;
+    }
+    const rect = el.getBoundingClientRect();
+    const maxTop = typeof window !== 'undefined' ? Math.max(56, window.innerHeight - 380) : rect.top;
+    setTutorialHoverPos({
+      top: Math.max(52, Math.min(rect.top, maxTop)),
+      left: rect.right + 4,
+    });
+  }, []);
+
+  const scheduleCloseTutorialFlyout = useCallback(() => {
+    if (tutorialHoverTimerRef.current) {
+      clearTimeout(tutorialHoverTimerRef.current);
+    }
+    tutorialHoverTimerRef.current = setTimeout(() => {
+      setTutorialHoverPos(null);
+    }, 180);
+  }, []);
 
   const showToast = useCallback((kind: 'success' | 'error' | 'info', message: string) => {
     if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
@@ -655,6 +680,7 @@ export default function App() {
       if (isBusyRef.current) return;
       isBusyRef.current = true;
       setIsBusy(true);
+      setTerminalCollapsed(false);
       appendTerminal([{ type: 'command', text: `$ ${command}` }]);
       try {
         const res = await fetch('/api/execute/terminal', {
@@ -841,7 +867,7 @@ export default function App() {
     const onMove = (e: MouseEvent) => {
       if (!draggingRef.current) return;
       if (draggingRef.current === 'left') {
-        const offset = sidebarCollapsed ? 48 : 256;
+        const offset = sidebarCollapsed ? 52 : 256;
         setInstructionsWidth(Math.max(250, Math.min(520, e.clientX - offset)));
       } else if (draggingRef.current === 'right') {
         setPreviewWidth(Math.max(280, Math.min(560, window.innerWidth - e.clientX)));
@@ -1051,12 +1077,203 @@ export default function App() {
                   <Globe className="w-3.5 h-3.5" />
                   <span>{previewCollapsed ? 'Show Live Preview' : 'Hide Live Preview'}</span>
                 </button>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    setTerminalCollapsed((c) => !c);
+                    setFocusMode(false);
+                  }}
+                  className="h-8 px-3 rounded-lg border-[1.5px] text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer transition-all duration-150 hover:brightness-110 active:scale-[0.98]"
+                  style={{
+                    backgroundColor: !terminalCollapsed ? 'var(--accent)' : 'var(--bg-secondary)',
+                    borderColor: !terminalCollapsed ? 'var(--accent)' : 'var(--border-color)',
+                    color: !terminalCollapsed ? 'var(--on-accent)' : 'var(--text-primary)',
+                  }}
+                >
+                  <TerminalIcon className="w-3.5 h-3.5" />
+                  <span>{terminalCollapsed ? 'Show Terminal' : 'Hide Terminal'}</span>
+                </button>
               </div>
             </div>
 
             <main className="flex-1 min-h-0 flex overflow-hidden relative">
-              {/* LEFT PANEL — Learning Instructions (Hidden by default) */}
-              {!instructionsCollapsed && (
+              {/* LEFT PANEL — Learning Instructions or Collapsed Visible Tutorial Side Button */}
+              {instructionsCollapsed ? (
+                <div
+                  className="w-10 border-r flex flex-col items-center py-2.5 shrink-0 select-none"
+                  style={{
+                    backgroundColor: 'var(--bg-panel)',
+                    borderColor: 'var(--border-color)',
+                  }}
+                >
+                  <button
+                    type="button"
+                    aria-label="Open Tutorial panel (hover to browse lessons)"
+                    title="Click to expand Tutorial · Hover to browse lessons"
+                    onMouseEnter={(e) => openTutorialFlyout(e.currentTarget)}
+                    onMouseLeave={scheduleCloseTutorialFlyout}
+                    onFocus={(e) => openTutorialFlyout(e.currentTarget)}
+                    onClick={() => {
+                      setTutorialHoverPos(null);
+                      setInstructionsCollapsed(false);
+                      setFocusMode(false);
+                    }}
+                    className="w-8 py-3 rounded-lg border-[1.5px] flex flex-col items-center gap-2 cursor-pointer transition-all hover:brightness-110 shadow-xs"
+                    style={{
+                      backgroundColor: 'var(--accent-soft)',
+                      borderColor: 'var(--accent)',
+                      color: 'var(--accent-text)',
+                    }}
+                  >
+                    <BookOpen className="w-4 h-4 shrink-0" />
+                    <span
+                      className="text-[10px] font-bold tracking-wider uppercase"
+                      style={{ writingMode: 'vertical-rl', transform: 'rotate(180deg)' }}
+                    >
+                      Tutorial
+                    </span>
+                  </button>
+
+                  {tutorialHoverPos && (
+                    <div
+                      role="menu"
+                      onMouseEnter={() => {
+                        if (tutorialHoverTimerRef.current) {
+                          clearTimeout(tutorialHoverTimerRef.current);
+                          tutorialHoverTimerRef.current = null;
+                        }
+                      }}
+                      onMouseLeave={scheduleCloseTutorialFlyout}
+                      style={{
+                        top: tutorialHoverPos.top,
+                        left: tutorialHoverPos.left,
+                        backgroundColor: 'var(--bg-panel)',
+                        borderColor: 'var(--border-color)',
+                        color: 'var(--text-primary)',
+                      }}
+                      className="fixed z-50 w-[300px] max-h-[370px] rounded-xl border shadow-2xl flex flex-col overflow-hidden select-none"
+                    >
+                      <div
+                        className="px-3.5 py-2.5 border-b flex items-center justify-between gap-2 shrink-0"
+                        style={{
+                          backgroundColor: 'var(--bg-secondary)',
+                          borderColor: 'var(--border-color)',
+                        }}
+                      >
+                        <div className="min-w-0">
+                          <div className="text-[11px] font-semibold uppercase tracking-wider" style={{ color: 'var(--accent)' }}>
+                            {currentLesson ? `Level ${currentLesson.levelNumber} Lessons` : 'Capstone Projects'}
+                          </div>
+                          <div className="text-xs font-bold truncate" style={{ color: 'var(--text-primary)' }}>
+                            {currentLesson ? currentLesson.levelTitle : 'Real-World Projects'}
+                          </div>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setTutorialHoverPos(null);
+                            setInstructionsCollapsed(false);
+                            setFocusMode(false);
+                          }}
+                          className="px-2 py-1 rounded-md text-[10.5px] font-semibold cursor-pointer shrink-0 hover:brightness-110"
+                          style={{
+                            backgroundColor: 'var(--accent)',
+                            color: 'var(--on-accent)',
+                          }}
+                        >
+                          Open Guide
+                        </button>
+                      </div>
+
+                      <div className="flex-1 overflow-y-auto p-1.5 space-y-1">
+                        {currentLesson
+                          ? ALL_LESSONS.filter((l) => l.levelId === currentLesson.levelId).map((l, idx) => {
+                              const isAct = l.id === currentLesson.id;
+                              const isDone = progress.completedLessons.includes(l.id);
+                              return (
+                                <button
+                                  key={l.id}
+                                  type="button"
+                                  onClick={() => {
+                                    openLessonInWorkspace(l.id);
+                                    setTutorialHoverPos(null);
+                                  }}
+                                  className="w-full px-2.5 py-1.5 rounded-lg flex items-center gap-2 text-left cursor-pointer transition-colors hover:bg-[var(--bg-hover)]"
+                                  style={{
+                                    backgroundColor: isAct ? 'var(--accent-soft)' : undefined,
+                                  }}
+                                >
+                                  {isDone ? (
+                                    <CheckCircle2 className="w-3.5 h-3.5 shrink-0" style={{ color: 'var(--success)' }} />
+                                  ) : (
+                                    <Circle className="w-3.5 h-3.5 shrink-0 opacity-60" style={{ color: 'var(--text-secondary)' }} />
+                                  )}
+                                  <div className="min-w-0 flex-1">
+                                    <div
+                                      className="text-xs font-semibold truncate"
+                                      style={{ color: isAct ? 'var(--accent)' : 'var(--text-primary)' }}
+                                    >
+                                      {idx + 1}. {l.title}
+                                    </div>
+                                    <div className="text-[11px] truncate" style={{ color: 'var(--text-secondary)' }}>
+                                      {l.xp} XP · {l.estimatedMinutes} min
+                                    </div>
+                                  </div>
+                                </button>
+                              );
+                            })
+                          : PROJECTS.map((proj) => {
+                              const isAct = proj.id === currentProject?.id;
+                              const isDone = progress.completedProjects.includes(proj.id);
+                              return (
+                                <button
+                                  key={proj.id}
+                                  type="button"
+                                  onClick={() => {
+                                    openProjectInWorkspace(proj.id);
+                                    setTutorialHoverPos(null);
+                                  }}
+                                  className="w-full px-2.5 py-1.5 rounded-lg flex items-center gap-2 text-left cursor-pointer transition-colors hover:bg-[var(--bg-hover)]"
+                                  style={{
+                                    backgroundColor: isAct ? 'var(--accent-soft)' : undefined,
+                                  }}
+                                >
+                                  {isDone ? (
+                                    <CheckCircle2 className="w-3.5 h-3.5 shrink-0" style={{ color: 'var(--success)' }} />
+                                  ) : (
+                                    <Circle className="w-3.5 h-3.5 shrink-0 opacity-60" style={{ color: 'var(--text-secondary)' }} />
+                                  )}
+                                  <div className="min-w-0 flex-1">
+                                    <div
+                                      className="text-xs font-semibold truncate"
+                                      style={{ color: isAct ? 'var(--accent)' : 'var(--text-primary)' }}
+                                    >
+                                      {proj.number}. {proj.title}
+                                    </div>
+                                    <div className="text-[11px] truncate" style={{ color: 'var(--text-secondary)' }}>
+                                      {proj.difficulty} · {proj.xp} XP
+                                    </div>
+                                  </div>
+                                </button>
+                              );
+                            })}
+                      </div>
+
+                      <div
+                        className="px-3 py-1.5 border-t text-[10.5px] shrink-0"
+                        style={{
+                          backgroundColor: 'var(--bg-secondary)',
+                          borderColor: 'var(--border-color)',
+                          color: 'var(--text-secondary)',
+                        }}
+                      >
+                        Click a lesson to switch — Tutorial stays shrunk
+                      </div>
+                    </div>
+                  )}
+                </div>
+              ) : (
                 <>
                   <div
                     style={{ width: instructionsWidth }}
@@ -1115,7 +1332,7 @@ export default function App() {
                 </>
               )}
 
-            {/* CENTER COLUMN — Monaco Editor + Permanently Dark Terminal */}
+            {/* CENTER COLUMN — Monaco Editor + Theme-Aware Terminal (Hidden until execution or toggled) */}
             <div className="flex-1 min-w-[300px] flex flex-col overflow-hidden">
               <div className="flex-1 min-h-[180px] flex flex-col overflow-hidden">
                 <CodeEditorPanel
@@ -1149,43 +1366,44 @@ export default function App() {
               </div>
 
               {!terminalCollapsed && (
-                <div
-                  role="separator"
-                  aria-orientation="horizontal"
-                  onMouseDown={() => {
-                    setTerminalExpanded(false);
-                    startPanelDrag('bottom');
-                  }}
-                  className="h-1.5 cursor-row-resize shrink-0 hover:bg-blue-500/40 transition-colors"
-                />
-              )}
+                <>
+                  <div
+                    role="separator"
+                    aria-orientation="horizontal"
+                    onMouseDown={() => {
+                      setTerminalExpanded(false);
+                      startPanelDrag('bottom');
+                    }}
+                    className="h-1.5 cursor-row-resize shrink-0 hover:bg-blue-500/40 transition-colors"
+                  />
 
-              <div
-                style={{
-                  height: terminalCollapsed
-                    ? 37
-                    : terminalExpanded
-                    ? Math.min(460, Math.round((typeof window !== 'undefined' ? window.innerHeight : 800) * 0.52))
-                    : terminalHeight,
-                }}
-                className="shrink-0 overflow-hidden transition-[height] duration-150"
-              >
-                <TerminalPanel
-                  lines={terminalLines}
-                  cwdLabel={`/workspace/${activeItemId}`}
-                  collapsed={terminalCollapsed}
-                  expanded={terminalExpanded}
-                  onToggleCollapse={() => setTerminalCollapsed((c) => !c)}
-                  onToggleExpand={() => {
-                    setTerminalCollapsed(false);
-                    setTerminalExpanded((e) => !e);
-                  }}
-                  onExecuteCommand={handleTerminalCommand}
-                  onClear={() => setTerminalLines([])}
-                  isBusy={isBusy}
-                  quickCommands={quickCommands}
-                />
-              </div>
+                  <div
+                    style={{
+                      height: terminalExpanded
+                        ? Math.min(460, Math.round((typeof window !== 'undefined' ? window.innerHeight : 800) * 0.52))
+                        : terminalHeight,
+                    }}
+                    className="shrink-0 overflow-hidden transition-[height] duration-150"
+                  >
+                    <TerminalPanel
+                      theme={theme}
+                      lines={terminalLines}
+                      cwdLabel={`/workspace/${activeItemId}`}
+                      collapsed={terminalCollapsed}
+                      expanded={terminalExpanded}
+                      onToggleCollapse={() => setTerminalCollapsed((c) => !c)}
+                      onToggleExpand={() => {
+                        setTerminalCollapsed(false);
+                        setTerminalExpanded((e) => !e);
+                      }}
+                      onExecuteCommand={handleTerminalCommand}
+                      onClear={() => setTerminalLines([])}
+                      isBusy={isBusy}
+                      quickCommands={quickCommands}
+                    />
+                  </div>
+                </>
+              )}
             </div>
 
             {/* RIGHT PANEL — Live Frontend Preview & API Tester (Hidden by default) */}

@@ -45,19 +45,31 @@
   color-scheme: dark;
 }
 
-/* Permanently isolated terminal styling tokens — NEVER affected by global theme */
+/* Theme-aware terminal styling tokens (crisp white in Light theme, deep navy in Dark theme) */
 .javalab-terminal-isolated {
+  --term-bg: #FFFFFF;
+  --term-header-bg: #F8FAFC;
+  --term-text: #0F172A;
+  --term-command: #0369A1;
+  --term-success: #15803D;
+  --term-error: #DC2626;
+  --term-muted: #64748B;
+  --term-border: #E2E8F0;
+  background-color: var(--term-bg);
+  color: var(--term-text);
+  border-color: var(--term-border);
+  color-scheme: light;
+}
+
+.dark .javalab-terminal-isolated {
   --term-bg: #080D16;
   --term-header-bg: #0B121F;
   --term-text: #D1FAE5;
   --term-command: #7DD3FC;
   --term-success: #4ADE80;
   --term-error: #F87171;
-  --term-muted: #64748B;
+  --term-muted: #94A3B8;
   --term-border: #273449;
-  background-color: #080D16 !important;
-  color: #D1FAE5 !important;
-  border-color: #273449 !important;
   color-scheme: dark;
 }
 
@@ -163,10 +175,18 @@ body.javalab-resizing-row * {
 }
 
 .javalab-terminal-isolated ::-webkit-scrollbar-thumb {
-  background: rgba(125, 211, 252, 0.22);
+  background: rgba(100, 116, 139, 0.28);
 }
 
 .javalab-terminal-isolated ::-webkit-scrollbar-thumb:hover {
+  background: rgba(100, 116, 139, 0.45);
+}
+
+.dark .javalab-terminal-isolated ::-webkit-scrollbar-thumb {
+  background: rgba(125, 211, 252, 0.22);
+}
+
+.dark .javalab-terminal-isolated ::-webkit-scrollbar-thumb:hover {
   background: rgba(125, 211, 252, 0.38);
 }
 

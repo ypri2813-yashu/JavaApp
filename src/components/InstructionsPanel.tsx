@@ -46,6 +46,92 @@ interface InstructionsPanelProps {
   isRunningTests: boolean;
 }
 
+function renderRichInline(text: string): React.ReactNode[] {
+  const tokenRe = /(`[^`]+`|\*\*[^*]+\*\*)/g;
+  const parts = text.split(tokenRe);
+  return parts.map((part, idx) => {
+    if (part.startsWith('`') && part.endsWith('`') && part.length >= 2) {
+      return (
+        <code
+          key={idx}
+          className="px-1.5 py-0.5 mx-0.5 rounded text-[12px] font-mono font-medium break-words"
+          style={{
+            backgroundColor: 'var(--accent-soft)',
+            color: 'var(--accent-text)',
+          }}
+        >
+          {part.slice(1, -1)}
+        </code>
+      );
+    }
+    if (part.startsWith('**') && part.endsWith('**') && part.length >= 4) {
+      return (
+        <strong key={idx} className="font-semibold" style={{ color: 'var(--text-primary)' }}>
+          {part.slice(2, -2)}
+        </strong>
+      );
+    }
+    return <React.Fragment key={idx}>{part}</React.Fragment>;
+  });
+}
+
+const RichText: React.FC<{ text: string; className?: string; color?: string }> = ({
+  text,
+  className = '',
+  color,
+}) => {
+  const lines = text.split('\n').filter((l) => l.trim().length > 0);
+  if (lines.length <= 1) {
+    return (
+      <span className={`leading-[1.6] break-words ${className}`} style={color ? { color } : undefined}>
+        {renderRichInline(text)}
+      </span>
+    );
+  }
+  return (
+    <div className={`space-y-2 ${className}`} style={color ? { color } : undefined}>
+      {lines.map((line, i) => {
+        const trimmed = line.trim();
+        const isBullet = trimmed.startsWith('•') || trimmed.startsWith('- ');
+        const numMatch = trimmed.match(/^(\d+)[.)]\s+(.*)$/);
+        if (isBullet) {
+          const cleanLine = trimmed.replace(/^[•-]\s*/, '');
+          return (
+            <div key={i} className="flex items-start gap-2.5">
+              <span
+                className="mt-[9px] w-1.5 h-1.5 rounded-full shrink-0"
+                style={{ backgroundColor: 'var(--accent)' }}
+              />
+              <span className="leading-[1.6] break-words">{renderRichInline(cleanLine)}</span>
+            </div>
+          );
+        }
+        if (numMatch) {
+          return (
+            <div key={i} className="flex items-start gap-2.5">
+              <span
+                className="mt-0.5 min-w-[18px] h-[18px] px-1 rounded text-[10.5px] font-bold font-mono flex items-center justify-center shrink-0"
+                style={{
+                  backgroundColor: 'var(--accent-soft)',
+                  color: 'var(--accent-text)',
+                }}
+              >
+                {numMatch[1]}
+              </span>
+              <span className="leading-[1.6] break-words">{renderRichInline(numMatch[2])}</span>
+            </div>
+          );
+        }
+        return (
+          <p key={i} className="m-0 leading-[1.6] break-words">
+            {renderRichInline(trimmed)}
+          </p>
+        );
+      })}
+    </div>
+  );
+};
+
 export const InstructionsPanel: React.FC<InstructionsPanelProps> = ({
   lesson,
   project,
@@ -229,30 +315,38 @@ export const InstructionsPanel: React.FC<InstructionsPanelProps> = ({
             <div className="border-t" style={{ borderColor: 'var(--border-color)' }} />
 
             {/* 1. Easy Kid-Friendly Idea + Real-Life Example */}
-            <div className="space-y-2.5">
+            <div className="space-y-3">
               <h2 className="text-xs font-bold uppercase tracking-wide" style={{ color: 'var(--accent)' }}>
                 1. Easy Idea — {lesson.conceptTitle}
               </h2>
-              <p style={{ color: 'var(--text-primary)' }}>{lesson.conceptExplanation}</p>
-
               <div
-                className="p-3 rounded-lg border space-y-1"
+                className="p-3.5 rounded-lg border leading-relaxed"
                 style={{
                   backgroundColor: 'var(--bg-secondary)',
                   borderColor: 'var(--border-color)',
                 }}
               >
+                <RichText text={lesson.conceptExplanation} color="var(--text-primary)" />
+              </div>
+
+              <div
+                className="p-3.5 rounded-lg border space-y-2"
+                style={{
+                  backgroundColor: 'var(--bg-panel)',
+                  borderColor: 'var(--border-color)',
+                }}
+              >
                 <div className="flex items-center gap-1.5 text-xs font-bold" style={{ color: 'var(--text-primary)' }}>
                   <BookOpen className="w-3.5 h-3.5" style={{ color: 'var(--accent)' }} />
-                  <span>Real-Life Picture</span>
+                  <span>Real-Life Analogy</span>
                 </div>
-                <p className="text-[12.5px]" style={{ color: 'var(--text-secondary)' }}>
-                  {lesson.analogy}
-                </p>
-                <p className="text-[12px] pt-1" style={{ color: 'var(--text-secondary)' }}>
-                  <strong style={{ color: 'var(--text-primary)' }}>Why it helps: </strong>
-                  {lesson.whyItMatters}
-                </p>
+                <div className="text-[12.5px] leading-relaxed">
+                  <RichText text={lesson.analogy} color="var(--text-secondary)" />
+                </div>
+                <div className="text-[12.5px] pt-1.5 border-t leading-relaxed" style={{ borderColor: 'var(--border-color)' }}>
+                  <strong style={{ color: 'var(--text-primary)' }}>Why it matters: </strong>
+                  <RichText text={lesson.whyItMatters} color="var(--text-secondary)" />
+                </div>
               </div>
             </div>
 
@@ -326,18 +420,18 @@ export const InstructionsPanel: React.FC<InstructionsPanelProps> = ({
                       >
                         {item.snippet}
                       </pre>
-                      <div className="px-3 py-2 space-y-1 text-[12.5px]">
+                      <div className="px-3 py-2.5 space-y-1.5 text-[12.5px] leading-relaxed">
                         <div>
                           <span className="font-semibold" style={{ color: 'var(--text-primary)' }}>
                             What it does:{' '}
                           </span>
-                          <span style={{ color: 'var(--text-secondary)' }}>{item.whatItDoes}</span>
+                          <RichText text={item.whatItDoes} color="var(--text-secondary)" />
                         </div>
                         <div>
                           <span className="font-semibold" style={{ color: 'var(--text-primary)' }}>
                             Why we need it:{' '}
                           </span>
-                          <span style={{ color: 'var(--text-secondary)' }}>{item.whyNeeded}</span>
+                          <RichText text={item.whyNeeded} color="var(--text-secondary)" />
                         </div>
                       </div>
                     </div>
@@ -366,10 +460,8 @@ export const InstructionsPanel: React.FC<InstructionsPanelProps> = ({
                   <Layers className="w-3.5 h-3.5 shrink-0" />
                   <span>{lesson.whySeparateClass.title}</span>
                 </div>
-                <div className="p-3 space-y-2.5 text-[12.5px]">
-                  <p style={{ color: 'var(--text-primary)' }}>
-                    {lesson.whySeparateClass.fastApiComparison}
-                  </p>
+                <div className="p-3 space-y-2.5 text-[12.5px] leading-relaxed">
+                  <RichText text={lesson.whySeparateClass.fastApiComparison} color="var(--text-primary)" />
                   <ul className="space-y-1.5">
                     {lesson.whySeparateClass.reasons.map((reason, idx) => (
                       <li key={idx} className="flex items-start gap-2">
@@ -381,7 +473,7 @@ export const InstructionsPanel: React.FC<InstructionsPanelProps> = ({
                           <span className="font-semibold" style={{ color: 'var(--text-primary)' }}>
                             {reason.label}:{' '}
                           </span>
-                          <span style={{ color: 'var(--text-secondary)' }}>{reason.detail}</span>
+                          <RichText text={reason.detail} color="var(--text-secondary)" />
                         </div>
                       </li>
                     ))}
@@ -395,7 +487,9 @@ export const InstructionsPanel: React.FC<InstructionsPanelProps> = ({
               <h2 className="text-sm font-bold" style={{ color: 'var(--text-primary)' }}>
                 4. Your Turn to Code
               </h2>
-              <p>{lesson.taskDescription}</p>
+              <div className="leading-relaxed">
+                <RichText text={lesson.taskDescription} color="var(--text-primary)" />
+              </div>
 
               <div className="space-y-1">
                 <div className="flex items-center justify-between text-xs font-medium" style={{ color: 'var(--text-secondary)' }}>
@@ -450,7 +544,7 @@ export const InstructionsPanel: React.FC<InstructionsPanelProps> = ({
                 {hints.slice(0, revealedHints).map((h, i) => (
                   <div
                     key={i}
-                    className="p-2.5 rounded-lg border text-xs"
+                    className="p-2.5 rounded-lg border text-xs leading-relaxed"
                     style={{
                       backgroundColor: 'var(--warning-soft)',
                       borderColor: 'var(--border-color)',
@@ -458,7 +552,7 @@ export const InstructionsPanel: React.FC<InstructionsPanelProps> = ({
                     }}
                   >
                     <span className="font-semibold mr-1.5">Hint {i + 1}:</span>
-                    <span>{h}</span>
+                    <RichText text={h} />
                   </div>
                 ))}
               </div>
@@ -507,7 +601,15 @@ export const InstructionsPanel: React.FC<InstructionsPanelProps> = ({
 
             <div className="border-t" style={{ borderColor: 'var(--border-color)' }} />
 
-            <p>{project.description}</p>
+            <div
+              className="p-3.5 rounded-lg border leading-relaxed"
+              style={{
+                backgroundColor: 'var(--bg-secondary)',
+                borderColor: 'var(--border-color)',
+              }}
+            >
+              <RichText text={project.description} color="var(--text-primary)" />
+            </div>
 
             <div className="space-y-2">
               <div className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wide" style={{ color: 'var(--accent)' }}>
@@ -530,7 +632,7 @@ export const InstructionsPanel: React.FC<InstructionsPanelProps> = ({
                   <Code2 className="w-3.5 h-3.5" />
                   <span>Architecture Guide</span>
                 </div>
-                <div className="space-y-2">
+                <div className="space-y-2.5">
                   {project.codeWalkthrough.map((item, idx) => (
                     <div
                       key={idx}
@@ -541,14 +643,27 @@ export const InstructionsPanel: React.FC<InstructionsPanelProps> = ({
                       }}
                     >
                       <div
-                        className="px-3 py-1.5 border-b text-[11px] font-semibold"
+                        className="px-3 py-1.5 border-b flex items-center justify-between gap-2 text-[11px] font-semibold"
                         style={{
                           borderColor: 'var(--border-color)',
                           backgroundColor: 'var(--accent-soft)',
                           color: 'var(--accent)',
                         }}
                       >
-                        Use: {item.useLabel}
+                        <span>Use: {item.useLabel}</span>
+                        <button
+                          type="button"
+                          onClick={() => handleCopy(`proj-guide-${idx}`, item.snippet)}
+                          title="Copy snippet"
+                          className="inline-flex items-center gap-1 text-[10.5px] font-mono cursor-pointer hover:opacity-80"
+                        >
+                          {copiedId === `proj-guide-${idx}` ? (
+                            <Check className="w-3 h-3" />
+                          ) : (
+                            <Copy className="w-3 h-3" />
+                          )}
+                          <span>{copiedId === `proj-guide-${idx}` ? 'Copied' : 'Copy'}</span>
+                        </button>
                       </div>
                       <pre
                         className="px-3 py-2 text-[12px] font-mono overflow-x-auto border-b"
@@ -560,18 +675,18 @@ export const InstructionsPanel: React.FC<InstructionsPanelProps> = ({
                       >
                         {item.snippet}
                       </pre>
-                      <div className="px-3 py-2 space-y-1 text-[12.5px]">
+                      <div className="px-3 py-2.5 space-y-1.5 text-[12.5px] leading-relaxed">
                         <div>
                           <span className="font-semibold" style={{ color: 'var(--text-primary)' }}>
                             What it does:{' '}
                           </span>
-                          <span style={{ color: 'var(--text-secondary)' }}>{item.whatItDoes}</span>
+                          <RichText text={item.whatItDoes} color="var(--text-secondary)" />
                         </div>
                         <div>
                           <span className="font-semibold" style={{ color: 'var(--text-primary)' }}>
                             Why we need it:{' '}
                           </span>
-                          <span style={{ color: 'var(--text-secondary)' }}>{item.whyNeeded}</span>
+                          <RichText text={item.whyNeeded} color="var(--text-secondary)" />
                         </div>
                       </div>
                     </div>
@@ -599,7 +714,7 @@ export const InstructionsPanel: React.FC<InstructionsPanelProps> = ({
                       <span style={{ color: 'var(--accent)' }}>{ep.method}</span>
                       <span>{ep.path}</span>
                     </div>
-                    <span style={{ color: 'var(--text-secondary)' }}>{ep.summary}</span>
+                    <RichText text={ep.summary} color="var(--text-secondary)" />
                   </div>
                 ))}
               </div>
@@ -631,14 +746,14 @@ export const InstructionsPanel: React.FC<InstructionsPanelProps> = ({
                 {hints.slice(0, revealedHints).map((h, i) => (
                   <div
                     key={i}
-                    className="p-2.5 rounded-lg border text-xs"
+                    className="p-2.5 rounded-lg border text-xs leading-relaxed"
                     style={{
                       backgroundColor: 'var(--warning-soft)',
                       borderColor: 'var(--border-color)',
                     }}
                   >
                     <span className="font-semibold mr-1.5">Hint {i + 1}:</span>
-                    <span>{h}</span>
+                    <RichText text={h} />
                   </div>
                 ))}
               </div>
@@ -728,7 +843,9 @@ export const InstructionsPanel: React.FC<InstructionsPanelProps> = ({
               >
                 <div className="font-semibold">Tips</div>
                 {suggestions.map((s, i) => (
-                  <div key={i}>{s}</div>
+                  <div key={i}>
+                    <RichText text={s} />
+                  </div>
                 ))}
               </div>
             )}
@@ -778,9 +895,13 @@ export const InstructionsPanel: React.FC<InstructionsPanelProps> = ({
                         </span>
                       )}
                     </div>
-                    <p className="text-[11.5px]" style={{ color: 'var(--text-secondary)' }}>
-                      {spec.hidden ? 'Hidden check — makes sure your code works for all inputs.' : spec.description}
-                    </p>
+                    <div className="text-[11.5px]" style={{ color: 'var(--text-secondary)' }}>
+                      {spec.hidden ? (
+                        'Hidden check — makes sure your code works for all inputs.'
+                      ) : (
+                        <RichText text={spec.description} color="var(--text-secondary)" />
+                      )}
+                    </div>
                     {res && !res.passed && !spec.hidden && (
                       <div className="text-[11px] font-mono pt-1 space-y-0.5" style={{ color: 'var(--error)' }}>
                         <div>Expected: {res.expected}</div>
@@ -807,7 +928,9 @@ export const InstructionsPanel: React.FC<InstructionsPanelProps> = ({
               )}
             </div>
 
-            <p className="font-medium">{lesson.quiz.question}</p>
+            <div className="font-medium leading-relaxed">
+              <RichText text={lesson.quiz.question} />
+            </div>
 
             <div className="space-y-2">
               {lesson.quiz.options.map((opt, idx) => {
@@ -833,7 +956,9 @@ export const InstructionsPanel: React.FC<InstructionsPanelProps> = ({
                     }}
                   >
                     <span className="font-mono font-bold opacity-70">{String.fromCharCode(65 + idx)}.</span>
-                    <span>{opt}</span>
+                    <span className="leading-relaxed">
+                      <RichText text={opt} />
+                    </span>
                   </button>
                 );
               })}
@@ -851,7 +976,7 @@ export const InstructionsPanel: React.FC<InstructionsPanelProps> = ({
 
             {quizChecked && selectedOption !== null && (
               <div
-                className="p-3 rounded-lg border text-xs"
+                className="p-3 rounded-lg border text-xs leading-relaxed"
                 style={{
                   backgroundColor:
                     selectedOption === lesson.quiz.correctIndex
@@ -864,7 +989,7 @@ export const InstructionsPanel: React.FC<InstructionsPanelProps> = ({
                 <div className="font-semibold mb-1">
                   {selectedOption === lesson.quiz.correctIndex ? 'Correct!' : 'Not quite — try again'}
                 </div>
-                <p>{lesson.quiz.explanation}</p>
+                <RichText text={lesson.quiz.explanation} />
               </div>
             )}
           </div>

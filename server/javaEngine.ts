@@ -2656,7 +2656,10 @@ function createJavaStdLib(
   }
 
   class JavaCompletableFuture {
-    constructor(private value: unknown) {}
+    private value: unknown;
+    constructor(value: unknown) {
+      this.value = value;
+    }
     static completedFuture(val: unknown) {
       return new JavaCompletableFuture(val);
     }
@@ -2779,7 +2782,10 @@ function createJavaStdLib(
   }
 
   class JavaOptional {
-    constructor(private value: unknown) {}
+    private value: unknown;
+    constructor(value: unknown) {
+      this.value = value;
+    }
     static of(val: unknown) {
       if (val === null || val === undefined) {
         throw new Error('NullPointerException: Optional.of() value cannot be null');
@@ -2834,7 +2840,10 @@ function createJavaStdLib(
   }
 
   class JavaStream {
-    constructor(private items: unknown[]) {}
+    private items: unknown[];
+    constructor(items: unknown[]) {
+      this.items = items;
+    }
     filter(pred: (x: unknown) => boolean) {
       return new JavaStream(this.items.filter(pred));
     }
@@ -2916,12 +2925,21 @@ function createJavaStdLib(
   }
 
   class JavaMultipartFile {
+    private fieldName: string;
+    private originalFilename: string;
+    private mimeType: string;
+    private dataBuffer: Buffer;
     constructor(
-      private fieldName: string,
-      private originalFilename: string,
-      private mimeType: string,
-      private dataBuffer: Buffer
-    ) {}
+      fieldName: string,
+      originalFilename: string,
+      mimeType: string,
+      dataBuffer: Buffer
+    ) {
+      this.fieldName = fieldName;
+      this.originalFilename = originalFilename;
+      this.mimeType = mimeType;
+      this.dataBuffer = dataBuffer;
+    }
     getName() {
       return this.fieldName;
     }

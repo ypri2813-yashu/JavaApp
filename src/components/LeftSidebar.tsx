@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   LayoutDashboard,
   Code2,
@@ -54,6 +54,12 @@ const LEVEL_ICONS: Record<
   projects: FolderGit2,
 };
 
+interface HoverFlyoutState {
+  id: string;
+  top: number;
+  left: number;
+}
+
 export const LeftSidebar: React.FC<LeftSidebarProps> = ({
   collapsed,
   onToggleCollapse,
@@ -74,6 +80,41 @@ export const LeftSidebar: React.FC<LeftSidebarProps> = ({
     projects: true,
   });
 
+  const [flyout, setFlyout] = useState<HoverFlyoutState | null>(null);
+  const closeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const clearCloseTimer = () => {
+    if (closeTimerRef.current) {
+      clearTimeout(closeTimerRef.current);
+      closeTimerRef.current = null;
+    }
+  };
+
+  const openFlyoutFor = (id: string, el: HTMLElement) => {
+    clearCloseTimer();
+    const rect = el.getBoundingClientRect();
+    const maxTop = typeof window !== 'undefined' ? Math.max(56, window.innerHeight - 376) : rect.top;
+    setFlyout({
+      id,
+      top: Math.max(52, Math.min(rect.top, maxTop)),
+      left: rect.right + 4,
+    });
+  };
+
+  const scheduleCloseFlyout = () => {
+    clearCloseTimer();
+    closeTimerRef.current = setTimeout(() => {
+      setFlyout(null);
+    }, 180);
+  };
+
+  useEffect(() => {
+    if (!collapsed) {
+      setFlyout(null);
+    }
+    return () => clearCloseTimer();
+  }, [collapsed]);
+
   const toggleModule = (id: string) => {
     setExpandedModules((prev) => ({ ...prev, [id]: !prev[id] }));
   };
@@ -92,80 +133,332 @@ export const LeftSidebar: React.FC<LeftSidebarProps> = ({
   };
 
   if (collapsed) {
-    return (
-      <aside
-        className="w-12 border-r flex flex-col items-center py-2.5 gap-2 shrink-0 transition-colors duration-150"
-        style={{
-          backgroundColor: 'var(--bg-panel)',
-          borderColor: 'var(--border-color)',
-        }}
-      >
-        <button
-          type="button"
-          onClick={onToggleCollapse}
-          title="Expand sidebar"
-          className="w-8 h-8 rounded-lg flex items-center justify-center cursor-pointer transition-colors"
-          style={{ color: 'var(--text-secondary)' }}
-        >
-          <PanelLeftOpen className="w-4 h-4" />
-        </button>
+    const flyoutLevel = flyout ? LEVELS_META.find((l) => l.id === flyout.id) : undefined;
+    const flyoutLessons = flyoutLevel
+      ? ALL_LESSONS.filter((l) => l.levelId === flyoutLevel.id)
+      : [];
+    const isFlyoutProjects = flyout?.id === 'projects';
 
-        <button
-          type="button"
-          onClick={onSelectDashboard}
-          title="Dashboard"
-          className="w-8 h-8 rounded-lg flex items-center justify-center cursor-pointer transition-colors"
+    return (
+      <>
+        <aside
+          aria-label="Collapsed Topics Rail"
+          className="w-[52px] border-r flex flex-col items-center py-2.5 gap-2 shrink-0 select-none transition-colors duration-150 overflow-y-auto"
           style={{
-            backgroundColor: activeItemType === 'dashboard' ? 'var(--accent-soft)' : 'transparent',
-            color: activeItemType === 'dashboard' ? 'var(--accent)' : 'var(--text-secondary)',
+            backgroundColor: 'var(--bg-panel)',
+            borderColor: 'var(--border-color)',
           }}
         >
-          <LayoutDashboard className="w-4 h-4" />
-        </button>
+          <button
+            type="button"
+            onClick={onToggleCollapse}
+            title="Expand topics sidebar"
+            aria-label="Expand topics sidebar"
+            className="w-9 h-9 rounded-lg border-[1.5px] flex items-center justify-center cursor-pointer transition-all hover:brightness-110 shrink-0 shadow-xs"
+            style={{
+              backgroundColor: 'var(--accent)',
+              borderColor: 'var(--accent)',
+              color: 'var(--on-accent)',
+            }}
+          >
+            <PanelLeftOpen className="w-4 h-4" />
+          </button>
 
-        {LEVELS_META.map((lvl) => {
-          const Icon = LEVEL_ICONS[lvl.id];
-          const lessonsInLvl = ALL_LESSONS.filter((l) => l.levelId === lvl.id);
-          const hasActive =
-            activeItemType === 'lesson' && lessonsInLvl.some((l) => l.id === activeItemId);
-          return (
-            <button
-              key={lvl.id}
-              type="button"
-              title={`${lvl.number}. ${lvl.title}`}
-              onClick={() => {
-                onToggleCollapse();
-                setExpandedModules((prev) => ({ ...prev, [lvl.id]: true }));
-                if (lessonsInLvl[0]) onSelectLesson(lessonsInLvl[0].id);
-              }}
-              className="w-8 h-8 rounded-lg flex items-center justify-center cursor-pointer transition-colors"
+          <button
+            type="button"
+            onClick={() => {
+              setFlyout(null);
+              onSelectDashboard();
+            }}
+            title="Dashboard"
+            className="w-9 h-9 rounded-lg border flex items-center justify-center cursor-pointer transition-colors shrink-0"
+            style={{
+              backgroundColor:
+                activeItemType === 'dashboard' ? 'var(--accent-soft)' : 'var(--bg-secondary)',
+              borderColor:
+                activeItemType === 'dashboard' ? 'var(--accent)' : 'var(--border-color)',
+              color:
+                activeItemType === 'dashboard' ? 'var(--accent)' : 'var(--text-primary)',
+            }}
+          >
+            <LayoutDashboard className="w-4 h-4" />
+          </button>
+
+          <div
+            className="w-6 border-t my-0.5 shrink-0"
+            style={{ borderColor: 'var(--border-color)' }}
+          />
+
+          {LEVELS_META.map((lvl) => {
+            const Icon = LEVEL_ICONS[lvl.id];
+            const lessonsInLvl = ALL_LESSONS.filter((l) => l.levelId === lvl.id);
+            const hasActive =
+              activeItemType === 'lesson' && lessonsInLvl.some((l) => l.id === activeItemId);
+            const isHovered = flyout?.id === lvl.id;
+            const allDone =
+              lessonsInLvl.length > 0 &&
+              lessonsInLvl.every((l) => progress.completedLessons.includes(l.id));
+
+            return (
+              <button
+                key={lvl.id}
+                type="button"
+                aria-label={`${lvl.number}. ${lvl.title}`}
+                onMouseEnter={(e) => openFlyoutFor(lvl.id, e.currentTarget)}
+                onMouseLeave={scheduleCloseFlyout}
+                onFocus={(e) => openFlyoutFor(lvl.id, e.currentTarget)}
+                onClick={(e) => {
+                  // Toggle flyout on click WITHOUT expanding the sidebar
+                  if (isHovered) {
+                    setFlyout(null);
+                  } else {
+                    openFlyoutFor(lvl.id, e.currentTarget);
+                  }
+                }}
+                className="relative w-9 h-9 rounded-lg border flex items-center justify-center cursor-pointer transition-all shrink-0"
+                style={{
+                  backgroundColor:
+                    hasActive || isHovered ? 'var(--accent-soft)' : 'var(--bg-secondary)',
+                  borderColor:
+                    hasActive || isHovered
+                      ? 'var(--accent)'
+                      : allDone
+                      ? 'var(--success)'
+                      : 'var(--border-color)',
+                  color:
+                    hasActive || isHovered
+                      ? 'var(--accent)'
+                      : allDone
+                      ? 'var(--success)'
+                      : 'var(--text-primary)',
+                }}
+              >
+                <Icon className="w-4 h-4" />
+                <span
+                  className="absolute -bottom-1 -right-1 px-1 min-w-[15px] h-[15px] rounded-full text-[9.5px] font-bold font-mono leading-[15px] text-center border"
+                  style={{
+                    backgroundColor: hasActive ? 'var(--accent)' : 'var(--bg-panel)',
+                    borderColor: hasActive ? 'var(--accent)' : 'var(--border-color)',
+                    color: hasActive ? 'var(--on-accent)' : 'var(--text-secondary)',
+                  }}
+                >
+                  {lvl.number}
+                </span>
+              </button>
+            );
+          })}
+
+          <button
+            type="button"
+            aria-label="Real-World Projects"
+            onMouseEnter={(e) => openFlyoutFor('projects', e.currentTarget)}
+            onMouseLeave={scheduleCloseFlyout}
+            onFocus={(e) => openFlyoutFor('projects', e.currentTarget)}
+            onClick={(e) => {
+              if (flyout?.id === 'projects') {
+                setFlyout(null);
+              } else {
+                openFlyoutFor('projects', e.currentTarget);
+              }
+            }}
+            className="relative w-9 h-9 rounded-lg border flex items-center justify-center cursor-pointer transition-all shrink-0"
+            style={{
+              backgroundColor:
+                activeItemType === 'project' || flyout?.id === 'projects'
+                  ? 'var(--accent-soft)'
+                  : 'var(--bg-secondary)',
+              borderColor:
+                activeItemType === 'project' || flyout?.id === 'projects'
+                  ? 'var(--accent)'
+                  : 'var(--border-color)',
+              color:
+                activeItemType === 'project' || flyout?.id === 'projects'
+                  ? 'var(--accent)'
+                  : 'var(--text-primary)',
+            }}
+          >
+            <FolderGit2 className="w-4 h-4" />
+            <span
+              className="absolute -bottom-1 -right-1 px-1 min-w-[15px] h-[15px] rounded-full text-[9.5px] font-bold font-mono leading-[15px] text-center border"
               style={{
-                backgroundColor: hasActive ? 'var(--accent-soft)' : 'transparent',
-                color: hasActive ? 'var(--accent)' : 'var(--text-secondary)',
+                backgroundColor:
+                  activeItemType === 'project' ? 'var(--accent)' : 'var(--bg-panel)',
+                borderColor:
+                  activeItemType === 'project' ? 'var(--accent)' : 'var(--border-color)',
+                color:
+                  activeItemType === 'project' ? 'var(--on-accent)' : 'var(--text-secondary)',
               }}
             >
-              <Icon className="w-4 h-4" />
-            </button>
-          );
-        })}
+              P
+            </span>
+          </button>
+        </aside>
 
-        <button
-          type="button"
-          title="Projects"
-          onClick={() => {
-            onToggleCollapse();
-            setExpandedModules((prev) => ({ ...prev, projects: true }));
-            if (PROJECTS[0]) onSelectProject(PROJECTS[0].id);
-          }}
-          className="w-8 h-8 rounded-lg flex items-center justify-center cursor-pointer transition-colors"
-          style={{
-            backgroundColor: activeItemType === 'project' ? 'var(--accent-soft)' : 'transparent',
-            color: activeItemType === 'project' ? 'var(--accent)' : 'var(--text-secondary)',
-          }}
-        >
-          <FolderGit2 className="w-4 h-4" />
-        </button>
-      </aside>
+        {/* Hover Popover Flyout showing clickable lessons WITHOUT expanding the sidebar */}
+        {flyout && (flyoutLevel || isFlyoutProjects) && (
+          <div
+            role="menu"
+            onMouseEnter={clearCloseTimer}
+            onMouseLeave={scheduleCloseFlyout}
+            style={{
+              top: flyout.top,
+              left: flyout.left,
+              backgroundColor: 'var(--bg-panel)',
+              borderColor: 'var(--border-color)',
+              color: 'var(--text-primary)',
+            }}
+            className="fixed z-50 w-[300px] max-h-[360px] rounded-xl border shadow-2xl flex flex-col overflow-hidden select-none"
+          >
+            <div
+              className="px-3.5 py-2.5 border-b flex items-center justify-between gap-2 shrink-0"
+              style={{
+                backgroundColor: 'var(--bg-secondary)',
+                borderColor: 'var(--border-color)',
+              }}
+            >
+              <div className="min-w-0">
+                <div className="text-[11px] font-semibold uppercase tracking-wider" style={{ color: 'var(--accent)' }}>
+                  {flyoutLevel ? `Level ${flyoutLevel.number}` : 'Capstone Builds'}
+                </div>
+                <div className="text-xs font-bold truncate" style={{ color: 'var(--text-primary)' }}>
+                  {flyoutLevel ? flyoutLevel.title : 'Real-World Projects'}
+                </div>
+              </div>
+              <div className="flex items-center gap-1.5 shrink-0">
+                <span
+                  className="text-[11px] font-mono tabular-nums px-2 py-0.5 rounded-md border"
+                  style={{
+                    backgroundColor: 'var(--bg-panel)',
+                    borderColor: 'var(--border-color)',
+                    color: 'var(--text-secondary)',
+                  }}
+                >
+                  {flyoutLevel
+                    ? `${flyoutLessons.filter((l) => progress.completedLessons.includes(l.id)).length}/${flyoutLessons.length}`
+                    : `${progress.completedProjects.length}/${PROJECTS.length}`}
+                </span>
+              </div>
+            </div>
+
+            <div className="flex-1 overflow-y-auto p-1.5 space-y-1">
+              {flyoutLevel &&
+                flyoutLessons.map((lesson, idx) => {
+                  const isActive =
+                    activeItemType === 'lesson' && activeItemId === lesson.id;
+                  const isDone = progress.completedLessons.includes(lesson.id);
+
+                  return (
+                    <div
+                      key={lesson.id}
+                      className="w-full px-2 py-1.5 rounded-lg flex items-center gap-2 transition-colors hover:bg-[var(--bg-hover)]"
+                      style={{
+                        backgroundColor: isActive ? 'var(--accent-soft)' : undefined,
+                      }}
+                    >
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          onToggleLessonComplete(lesson.id, lesson.xp);
+                        }}
+                        title={isDone ? 'Completed (click to toggle)' : 'Mark completed'}
+                        className="p-0.5 rounded cursor-pointer shrink-0 hover:opacity-80"
+                      >
+                        {isDone ? (
+                          <CheckCircle2 className="w-3.5 h-3.5" style={{ color: 'var(--success)' }} />
+                        ) : (
+                          <Circle className="w-3.5 h-3.5 opacity-60" style={{ color: 'var(--text-secondary)' }} />
+                        )}
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => {
+                          onSelectLesson(lesson.id);
+                          setFlyout(null);
+                        }}
+                        className="flex-1 min-w-0 text-left cursor-pointer"
+                      >
+                        <div
+                          className="text-xs font-semibold truncate"
+                          style={{ color: isActive ? 'var(--accent)' : 'var(--text-primary)' }}
+                        >
+                          {idx + 1}. {lesson.title}
+                        </div>
+                        <div className="text-[11px] truncate" style={{ color: 'var(--text-secondary)' }}>
+                          {lesson.xp} XP · {lesson.estimatedMinutes} min
+                        </div>
+                      </button>
+                    </div>
+                  );
+                })}
+
+              {isFlyoutProjects &&
+                PROJECTS.map((proj) => {
+                  const isActive =
+                    activeItemType === 'project' && activeItemId === proj.id;
+                  const isDone = progress.completedProjects.includes(proj.id);
+
+                  return (
+                    <div
+                      key={proj.id}
+                      className="w-full px-2 py-1.5 rounded-lg flex items-center gap-2 transition-colors hover:bg-[var(--bg-hover)]"
+                      style={{
+                        backgroundColor: isActive ? 'var(--accent-soft)' : undefined,
+                      }}
+                    >
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          onToggleProjectComplete(proj.id, proj.xp);
+                        }}
+                        title={isDone ? 'Completed (click to toggle)' : 'Mark completed'}
+                        className="p-0.5 rounded cursor-pointer shrink-0 hover:opacity-80"
+                      >
+                        {isDone ? (
+                          <CheckCircle2 className="w-3.5 h-3.5" style={{ color: 'var(--success)' }} />
+                        ) : (
+                          <Circle className="w-3.5 h-3.5 opacity-60" style={{ color: 'var(--text-secondary)' }} />
+                        )}
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => {
+                          onSelectProject(proj.id);
+                          setFlyout(null);
+                        }}
+                        className="flex-1 min-w-0 text-left cursor-pointer"
+                      >
+                        <div
+                          className="text-xs font-semibold truncate"
+                          style={{ color: isActive ? 'var(--accent)' : 'var(--text-primary)' }}
+                        >
+                          {proj.number}. {proj.title}
+                        </div>
+                        <div className="text-[11px] truncate" style={{ color: 'var(--text-secondary)' }}>
+                          {proj.difficulty} · {proj.xp} XP
+                        </div>
+                      </button>
+                    </div>
+                  );
+                })}
+            </div>
+
+            <div
+              className="px-3 py-1.5 border-t text-[10.5px] shrink-0"
+              style={{
+                backgroundColor: 'var(--bg-secondary)',
+                borderColor: 'var(--border-color)',
+                color: 'var(--text-secondary)',
+              }}
+            >
+              Click any item to open — sidebar stays compact
+            </div>
+          </div>
+        )}
+      </>
     );
   }
 
@@ -206,9 +499,13 @@ export const LeftSidebar: React.FC<LeftSidebarProps> = ({
           <button
             type="button"
             onClick={onToggleCollapse}
-            title="Compress topics sidebar"
-            className="w-7 h-7 rounded-md flex items-center justify-center cursor-pointer hover:opacity-80"
-            style={{ color: 'var(--text-secondary)' }}
+            title="Shrink topics sidebar"
+            className="w-7 h-7 rounded-md border flex items-center justify-center cursor-pointer hover:opacity-90"
+            style={{
+              backgroundColor: 'var(--bg-secondary)',
+              borderColor: 'var(--border-color)',
+              color: 'var(--text-primary)',
+            }}
           >
             <PanelLeftClose className="w-3.5 h-3.5" />
           </button>
@@ -236,7 +533,7 @@ export const LeftSidebar: React.FC<LeftSidebarProps> = ({
           style={{ borderColor: 'var(--border-color)' }}
         />
 
-        {/* 7 Learning Levels */}
+        {/* Learning Levels */}
         {LEVELS_META.map((lvl) => {
           const Icon = LEVEL_ICONS[lvl.id];
           const lessons = ALL_LESSONS.filter((l) => l.levelId === lvl.id);
